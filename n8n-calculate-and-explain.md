@@ -60,6 +60,8 @@ function calculate(input, rules) {
   const costs = Math.max(0, Number(input.costs) || 0);
   const salary = status === 'side_job' ? Math.max(0, Number(input.salaryTaxable) || 0) : 0;
   const municipalRate = input.municipalRate != null ? Number(input.municipalRate) : r.incomeTax.defaultMunicipalRate;
+  const fundFeeRate = Math.min(0.1, Math.max(0, Number(input.fundFeeRate) || 0));
+  const children = Math.min(20, Math.max(0, Math.floor(Number(input.children) || 0)));
   const profit = Math.max(0, turnover - costs);
   const steps = []; const warnings = [];
 
@@ -86,11 +88,24 @@ function calculate(input, rules) {
     warnings.push('student_conditions');
   } else throw new Error('Unknown status: ' + status);
 
+  // social insurance fund management fee: a percentage on top of the contributions, deductible like them
+  const fundFee = social * fundFeeRate;
+  const socialPaid = social + fundFee;
+  if (fundFeeRate === 0) warnings.push('fund_fee_missing');
+
+  // tax-free sum, raised for dependent children (full supplement assumed)
+  const cs = r.incomeTax.childSupplements || [];
+  const childSupplement = children === 0 || cs.length === 0 ? 0
+    : children <= cs.length ? cs[children - 1]
+    : cs[cs.length - 1] + (children - cs.length) * (r.incomeTax.childSupplementExtra || 0);
+  const taxFreeSum = r.incomeTax.taxFreeSum + childSupplement;
+  if (children > 0) warnings.push('children_full_supplement');
+
   // income tax
   const br = r.incomeTax.brackets;
   const onBrackets = (x) => { let t = 0, lower = 0; for (const b of br) { const upper = b.upTo == null ? Infinity : b.upTo; if (x > lower) t += (Math.min(x, upper) - lower) * b.rate; lower = upper; } return t; };
-  const taxOn = (taxable) => { const basic = onBrackets(taxable); const reduction = onBrackets(Math.min(taxable, r.incomeTax.taxFreeSum)); const fed = Math.max(0, basic - reduction); return { basic, reduction, federal: fed, municipal: fed * municipalRate, total: fed * (1 + municipalRate) }; };
-  const selfTaxable = Math.max(0, profit - social);
+  const taxOn = (taxable) => { const basic = onBrackets(taxable); const reduction = onBrackets(Math.min(taxable, taxFreeSum)); const fed = Math.max(0, basic - reduction); return { basic, reduction, federal: fed, municipal: fed * municipalRate, total: fed * (1 + municipalRate) }; };
+  const selfTaxable = Math.max(0, profit - socialPaid);
   const totalTaxable = salary + selfTaxable;
   const taxAll = taxOn(totalTaxable);
   const taxSalaryOnly = taxOn(salary);
@@ -103,20 +118,22 @@ function calculate(input, rules) {
     vat = turnover <= t ? { status: 'below', headroom: round(t - turnover) } : turnover <= tol ? { status: 'tolerance', over: round(turnover - t) } : { status: 'over', over: round(turnover - t) };
   }
 
-  const setAside = social + taxFromBusiness;
+  const setAside = socialPaid + taxFromBusiness;
   steps.push({ id: 'profit', label: 'Profit (turnover minus costs)', value: round(profit) });
   steps.push({ id: 'social', label: 'Social contributions per year', value: round(social), rule: socialRule, source: 'social' });
-  steps.push({ id: 'social_quarter', label: 'Social contributions per quarter (average)', value: round(social / 4) });
-  steps.push({ id: 'self_taxable', label: 'Taxable business income (profit minus contributions)', value: round(selfTaxable) });
+  if (fundFee > 0) steps.push({ id: 'fund_fee', label: 'Social insurance fund fee per year', value: round(fundFee), rule: `${round(fundFeeRate * 100)}% of the contributions` });
+  steps.push({ id: 'social_quarter', label: fundFee > 0 ? 'Paid to the fund per quarter (average, incl. fee)' : 'Social contributions per quarter (average)', value: round(socialPaid / 4) });
+  steps.push({ id: 'self_taxable', label: fundFee > 0 ? 'Taxable business income (profit minus contributions and fee)' : 'Taxable business income (profit minus contributions)', value: round(selfTaxable) });
   if (status === 'side_job') steps.push({ id: 'salary', label: 'Taxable salary entered', value: round(salary) });
   steps.push({ id: 'total_taxable', label: 'Total taxable income', value: round(totalTaxable), rule: 'Brackets apply to salary and business income together', source: 'brackets' });
-  steps.push({ id: 'tax_free', label: 'Tax-free sum', value: r.incomeTax.taxFreeSum, source: 'tax_free_sum' });
+  steps.push({ id: 'tax_free', label: 'Tax-free sum', value: round(taxFreeSum), source: 'tax_free_sum',
+    rule: children > 0 ? `${r.incomeTax.taxFreeSum} basic plus ${childSupplement} for ${children} dependent ${children === 1 ? 'child' : 'children'}` : undefined });
   steps.push({ id: 'income_tax_total', label: 'Income tax incl. municipal surcharge', value: round(taxAll.total), rule: `Municipal surcharge ${round(municipalRate * 100)}%` });
   if (status === 'side_job') steps.push({ id: 'tax_from_business', label: 'Extra income tax caused by the business', value: round(taxFromBusiness), rule: 'Tax with business income minus tax on salary alone' });
   steps.push({ id: 'set_aside', label: 'Set aside for the year', value: round(setAside) });
   return {
     rulesVersion: r.version, incomeYear: r.incomeYear, status,
-    result: { profit: round(profit), socialYear: round(social), socialQuarter: round(social / 4), taxableBusiness: round(selfTaxable), totalTaxable: round(totalTaxable), incomeTaxTotal: round(taxAll.total), taxFromBusiness: round(taxFromBusiness), setAsideYear: round(setAside), setAsideMonth: round(setAside / 12) },
+    result: { profit: round(profit), socialYear: round(social), fundFee: round(fundFee), socialQuarter: round(socialPaid / 4), taxFreeSum: round(taxFreeSum), taxableBusiness: round(selfTaxable), totalTaxable: round(totalTaxable), incomeTaxTotal: round(taxAll.total), taxFromBusiness: round(taxFromBusiness), setAsideYear: round(setAside), setAsideMonth: round(setAside / 12) },
     vat, advancePayments: r.advancePayments, steps, warnings: ['estimate_only', ...warnings]
   };
 }

@@ -27,6 +27,9 @@
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
   .check input { width: auto; }
+  details.more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  details.more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
+  details.more label:first-of-type { margin-top: 10px; }
   button { margin-top: 16px; width: 100%; padding: 10px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
   button:disabled { opacity: .6; cursor: wait; }
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
@@ -92,6 +95,15 @@
 
     <label class="check"><input id="vatExempt" name="vatExempt" type="checkbox"> I use the small business VAT exemption</label>
 
+    <details class="more">
+      <summary>More details (optional)</summary>
+      <label for="fundFeeRate">Social insurance fund fee <span class="hint">% of contributions, usually 3.05 to 4.25</span></label>
+      <input id="fundFeeRate" name="fundFeeRate" type="number" min="0" max="10" step="0.01" placeholder="e.g. 3.95">
+
+      <label for="children">Dependent children <span class="hint">raises your tax-free sum</span></label>
+      <input id="children" name="children" type="number" min="0" max="20" step="1" value="0">
+    </details>
+
     <label for="lang">Language of the explanation</label>
     <select id="lang" name="lang">
       <option value="nl">Nederlands</option>
@@ -156,7 +168,9 @@ const date = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('nl-BE', { 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const WARNINGS = {
-  estimate_only: 'This is an estimate, not advice. Family situation, other deductions, the social insurance fund\'s management fee, the flat-rate cost option and the entrepreneur deduction (from 2027) are not included.',
+  estimate_only: 'This is an estimate, not advice. A partner\'s income, the extra amount for children under 3, the refundable child tax credit, other deductions, the flat-rate cost option and the entrepreneur deduction (from 2027) are not included.',
+  fund_fee_missing: 'Your social insurance fund\'s management fee is not included. Add it under "More details" for a closer figure.',
+  children_full_supplement: 'Assumes you get the full child supplement. It is split in co-parenting, and with joint taxation it goes to the partner with the higher income.',
   starter_conditions: 'Assumes you meet the primostarter conditions and requested the reduction.',
   student_conditions: 'Assumes you meet the student-entrepreneur conditions and requested the exemption.'
 };
@@ -190,6 +204,8 @@ $('form').addEventListener('submit', async (e) => {
     salaryTaxable: Number($('salaryTaxable').value) || 0,
     municipalRate: Number($('municipalRate').value) / 100,
     vatExempt: $('vatExempt').checked,
+    fundFeeRate: (Number($('fundFeeRate').value) || 0) / 100,
+    children: Math.max(0, Math.floor(Number($('children').value) || 0)),
     question: $('question').value.trim(),
     lang: $('lang').value
   };

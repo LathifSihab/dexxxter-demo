@@ -9,6 +9,8 @@
       { "upTo": null, "rate": 0.50 }
     ],
     "taxFreeSum": 11180,
+    "childSupplements": [2130, 5130, 11440, 18510],
+    "childSupplementExtra": 7070,
     "defaultMunicipalRate": 0.07
   },
   "social": {

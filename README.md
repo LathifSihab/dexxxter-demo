@@ -52,7 +52,9 @@ Claude never calculates. It only explains numbers the Code node produced.
 
 Four statuses: **side job** (bijberoep), **main occupation** (hoofdberoep), **starter** (primostarter in main occupation, first year) and **student-entrepreneur**. Plus a VAT exemption check (EUR 25,000 threshold) and the 2026 advance payment deadlines.
 
-Not covered (said in the guidance): family situation, deductions such as pension savings, the social insurance fund's management fee, the flat-rate cost option, and the entrepreneur deduction that starts in income year 2027.
+Optional inputs under "More details": the social insurance fund's management fee (%) and the number of dependent children (raises the tax-free sum).
+
+Not covered (said in the guidance): a partner's income and joint taxation, the extra amount for children under 3, the refundable child tax credit, deductions such as pension savings, the flat-rate cost option, and the entrepreneur deduction that starts in income year 2027.
 
 ## Dashboard contract
 
@@ -68,6 +70,8 @@ The dashboard is plain HTML, CSS and JS. It sends one POST request and renders o
   "salaryTaxable": 30000,
   "municipalRate": 0.07,
   "vatExempt": false,
+  "fundFeeRate": 0,
+  "children": 0,
   "question": "Hoeveel moet ik opzij zetten en wanneer betaal ik?",
   "lang": "nl"
 }
@@ -81,6 +85,8 @@ The dashboard is plain HTML, CSS and JS. It sends one POST request and renders o
 | `salaryTaxable` | number, EUR | Side job only: taxable salary from the last tax assessment |
 | `municipalRate` | 0 to 0.09 | Optional; default 0.07 is a demo assumption |
 | `vatExempt` | true / false | true = uses the small business VAT exemption |
+| `fundFeeRate` | 0 to 0.1 | Optional; the fund's management fee on top of contributions. 0 or missing = not included |
+| `children` | whole number 0 to 20 | Optional; dependent children, raises the tax-free sum |
 | `question` | text | Optional; the guidance answers it |
 | `lang` | `nl`, `fr`, `en` | Language of the guidance |
 
@@ -91,7 +97,7 @@ The dashboard is plain HTML, CSS and JS. It sends one POST request and renders o
   "rulesVersion": "2026.0",
   "status": "side_job",
   "result": {
-    "profit": 10000, "socialYear": 2050, "socialQuarter": 512.5,
+    "profit": 10000, "socialYear": 2050, "fundFee": 0, "socialQuarter": 512.5, "taxFreeSum": 11180,
     "taxableBusiness": 7950, "totalTaxable": 37950,
     "incomeTaxTotal": 11019.93, "taxFromBusiness": 3827.93,
     "setAsideYear": 5877.93, "setAsideMonth": 489.83
@@ -99,11 +105,13 @@ The dashboard is plain HTML, CSS and JS. It sends one POST request and renders o
   "vat": { "status": "not_applicable" },
   "advancePayments": [{ "label": "VA1", "deadline": "2026-04-10", "bonus": 0.03 }],
   "steps": [{ "id": "social", "label": "Social contributions per year", "value": 2050, "rule": "Side job: ..." }],
-  "warnings": ["estimate_only"],
+  "warnings": ["estimate_only", "fund_fee_missing"],
   "guidance": "markdown text from Claude",
   "guidanceChecked": true
 }
 ```
+
+`socialQuarter` is what goes to the fund each quarter, so it includes `fundFee`. `socialYear` is the contributions alone.
 
 Show `rulesVersion` small on the screen. It makes the rule update visible in the demo.
 

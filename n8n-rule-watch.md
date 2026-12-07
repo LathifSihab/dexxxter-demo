@@ -52,7 +52,7 @@ Return ONLY JSON in this shape, no other text:
 
 Rules:
 - Only report values that the source text clearly states as new for the same income year as the rules file.
-- Allowed keys: incomeTax.taxFreeSum, social.rateLow, social.ceiling1, social.rateHigh, social.ceiling2, social.main.minIncome, social.main.minQuarter, social.starter.maxIncome, social.starter.firstQuarter, social.starter.otherQuarters, social.sideJob.threshold, social.student.threshold, social.student.upper, vat.exemptionThreshold, vat.tolerance.
+- Allowed keys: incomeTax.taxFreeSum, incomeTax.childSupplements.0 to incomeTax.childSupplements.3 (supplement for 1 to 4 dependent children), incomeTax.childSupplementExtra (per child beyond 4), social.rateLow, social.ceiling1, social.rateHigh, social.ceiling2, social.main.minIncome, social.main.minQuarter, social.starter.maxIncome, social.starter.firstQuarter, social.starter.otherQuarters, social.sideJob.threshold, social.student.threshold, social.student.upper, vat.exemptionThreshold, vat.tolerance.
 - Rates are decimals (20.5% = 0.205). Amounts are plain numbers (11.550 EUR = 11550).
 - The quote must be copied word for word from the source.
 - If nothing changes, return {"changes":[]}.
@@ -83,6 +83,7 @@ const source = $('Source text').first().json;
 // Only these values may change through the watch. A new income year gets a new file once a year.
 const ALLOWED = [
   'incomeTax.taxFreeSum',
+  'incomeTax.childSupplements.0', 'incomeTax.childSupplements.1', 'incomeTax.childSupplements.2', 'incomeTax.childSupplements.3', 'incomeTax.childSupplementExtra',
   'social.rateLow', 'social.ceiling1', 'social.rateHigh', 'social.ceiling2',
   'social.main.minIncome', 'social.main.minQuarter',
   'social.starter.maxIncome', 'social.starter.firstQuarter', 'social.starter.otherQuarters',

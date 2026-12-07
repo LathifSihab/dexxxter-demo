@@ -8,6 +8,8 @@ Every number the calculator uses lives in one file, `tax-rules.json`. Workflows 
 | --- | --- | --- | --- |
 | `incomeTax.brackets` | 25% to 16,720; 40% to 29,510; 45% to 51,070; 50% above | Personal income tax brackets | [PV fiscale maxima 2026](https://www.pv.be/documents/d/zap-info/pv-fiscale_maxima_2026) |
 | `incomeTax.taxFreeSum` | **11,180 in the demo file**, 11,550 after the reform | Tax-free sum | [Forum for the Future](https://blog.forumforthefuture.be/nl/article/personenbelasting-hervormd-wat-moet-u-hierover-weten/32238) |
+| `incomeTax.childSupplements` | 2,130 / 5,130 / 11,440 / 18,510 | Supplement to the tax-free sum for 1 / 2 / 3 / 4 dependent children (totals, not per child) | [Practicali AJ 2027](https://www.practicali.be/blog/geindexeerde-bedragen-aj-2027), [NUMB3RS](https://numb3rs.be/blog/belastingvrije-som-2026.html) |
+| `incomeTax.childSupplementExtra` | 7,070 | Added for each child beyond the fourth | Same |
 | `incomeTax.defaultMunicipalRate` | 0.07 | Demo assumption; each municipality sets its own (e.g. 7.9% in Londerzeel) | [Londerzeel](https://www.londerzeel.be/belasting-aanvullend-op-personenbelasting) |
 | `social.rateLow` / `ceiling1` | 20.5% up to 75,024.54 | Main contribution rate | [RSVZ 2026](https://socialsecurity.belgium.be/sites/default/files/content/docs/nl/sociaal-beleid-vorm-geven/zelfstandigen/bijdragennota_2026_tabel_nl.pdf) |
 | `social.rateHigh` / `ceiling2` | 14.16% up to 110,562.42 | Second band; nothing above | RSVZ 2026 |
@@ -17,6 +19,10 @@ Every number the calculator uses lives in one file, `tax-rules.json`. Workflows 
 | `social.student` | 8,687.04 and 17,374.08 | Nothing below the first; 20.5% on the part above it; main rules above the second | [VLAIO student-zelfstandige](https://www.vlaio.be/nl/begeleiding-advies/start/je-statuut-als-zelfstandige/statuut-van-student-zelfstandige) |
 | `vat.exemptionThreshold` / `tolerance` | 25,000 and 10% | Up to 10% over: exempt until year end; more: VAT during the year | [Forum for the Future, VAT](https://blog.forumforthefuture.be/nl/article/wat-houdt-de-btw-vrijstellingsregeling-voor-kleine-ondernemingen-in/30644) |
 | `advancePayments` | 10 Apr, 10 Jul, 12 Oct, 21 Dec 2026, 22 Feb 2027; bonus 3%, 2.5%, 2%, 1.5%, 1% | Advance payment periods | [Practicali](https://www.practicali.be/blog/voorafbetalingen-in-2026) |
+
+**Fund fee:** each social insurance fund sets its own management fee, so it is an input, not a rule. Rates seen for 2026 run from about 3.05% (Acerta, Xerius) to 4.25%; there is no legal cap. Source: [fund comparison 2026](https://www.sociaal-secretariaat-belgie.be/sociaal-verzekeringsfonds/). Check with the user's own fund.
+
+**Child supplements:** both sources give the same AJ 2027 amounts, as indexed by the FOD on 3 August 2026. The FOD's own "Kinderen ten laste" page was not checked.
 
 **Why 11,180 in the demo file:** the demo starts on the pre-reform value and then runs the rule watch, which proposes 11,550 from the law of 15 July 2026. After you approve, the file holds the real current value. Reset the file to version `2026.0` before each rehearsal.
 
@@ -34,6 +40,8 @@ Every number the calculator uses lives in one file, `tax-rules.json`. Workflows 
       { "upTo": null, "rate": 0.50 }
     ],
     "taxFreeSum": 11180,
+    "childSupplements": [2130, 5130, 11440, 18510],
+    "childSupplementExtra": 7070,
     "defaultMunicipalRate": 0.07
   },
   "social": {
@@ -64,16 +72,20 @@ Every number the calculator uses lives in one file, `tax-rules.json`. Workflows 
    - Starter: up to 8,972.07, 341.30 + 3 × 459.82 = 1,720.76 for the first year; above it, main rules.
    - Side job: nothing below 1,922.16; above it 20.5% of all profit.
    - Student: nothing below 8,687.04; 20.5% on the part above it, up to 17,374.08; above that, main rules.
-3. **Taxable business income** = profit minus social contributions (they are deductible).
-4. **Income tax** = brackets on total taxable income (salary + business), minus the brackets applied to the tax-free sum, plus the municipal surcharge.
-5. **Side job only:** the extra tax caused by the business = tax on salary plus business, minus tax on salary alone. That is what to set aside, because tax on the salary is already withheld.
-6. **Set aside** = social contributions + income tax from the business.
+3. **Fund fee** (optional input) = fee % × social contributions. It is paid to the fund on top of the contributions.
+4. **Taxable business income** = profit minus social contributions and the fund fee (both are deductible).
+5. **Tax-free sum** = basic amount plus the supplement for dependent children (optional input).
+6. **Income tax** = brackets on total taxable income (salary + business), minus the brackets applied to the tax-free sum, plus the municipal surcharge.
+7. **Side job only:** the extra tax caused by the business = tax on salary plus business, minus tax on salary alone. That is what to set aside, because tax on the salary is already withheld.
+8. **Set aside** = social contributions + fund fee + income tax from the business.
 
 ### Simplifications (the guidance mentions them)
 
 - Contributions are applied to profit, as Dexxter's own estimate does. Strictly, the base is income after contributions; the fund regularises later.
 - Brackets give the combined federal and regional tax; the regional split is ignored.
-- Not included: family situation, other deductions, the fund's management fee, the flat-rate cost option, and the entrepreneur deduction (from income year 2027).
+- Not included: a partner's income and joint taxation, the extra 740 for each child under 3 (when no childcare costs are claimed), the refundable child tax credit (up to 550 per child) when the tax-free sum is larger than the income, other deductions, the flat-rate cost option, and the entrepreneur deduction (from income year 2027).
+- Children: assumes the user gets the full supplement (it is split in co-parenting and goes to the higher-income partner in joint taxation).
+- Fund fee: left empty, it counts as 0 and the result shows a note.
 - Student: assumes the conditions are met and the exemption was requested. Starter: assumes primostarter conditions are met and the reduction was requested.
 
 ## Test cases
@@ -89,3 +101,6 @@ Use these to check the Code node after any change.
 | Main, before reform | turnover 40,000, costs 0 | income tax 8,058.71; set aside 16,258.71 |
 | Main, after reform (11,550) | same | income tax 7,959.73; set aside 16,159.73 |
 | VAT tolerance | main, turnover 26,000, VAT-exempt | VAT status `tolerance`, 1,000 over |
+| Side job + fund fee | side job case, fund fee 3.95% | fee 80.97; extra tax 3,788.94; set aside 5,919.91 |
+| Side job + 2 children | side job case, 2 children | tax-free sum 16,310; set aside unchanged at 5,877.93 (the salary already uses the supplement) |
+| Main + fee + 1 child | main 40,000, fund fee 3.95%, 1 child | fee 323.90; tax-free sum 13,310; income tax 7,332.97; set aside 15,856.87 |
