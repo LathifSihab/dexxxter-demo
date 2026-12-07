@@ -1,0 +1,317 @@
+{
+  "name": "Tax simulate and explain",
+  "nodes": [
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tax-sim",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6071"
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000002",
+      "name": "Read rules",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "PLACEHOLDER_RULES_PATH",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000003",
+      "name": "Extract rules",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "data",
+        "destinationKey": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000004",
+      "name": "Calculate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Calculate\" (Mode: Run Once for All Items)\nconst input = $('Webhook').first().json.body || {};\nconst loaded = $('Extract rules').first().json;\nconst rules = loaded.data ?? loaded;\n\nconst allowedStatus = ['side_job', 'main', 'starter', 'student'];\nif (!allowedStatus.includes(input.status)) {\n  return [{ json: { error: 'status must be one of ' + allowedStatus.join(', ') } }];\n}\n\nfunction calculate(input, rules) {\n  const r = rules;\n  const round = (n) => Math.round(n * 100) / 100;\n  const status = input.status;\n  const turnover = Math.max(0, Number(input.turnover) || 0);\n  const costs = Math.max(0, Number(input.costs) || 0);\n  const salary = status === 'side_job' ? Math.max(0, Number(input.salaryTaxable) || 0) : 0;\n  const municipalRate = input.municipalRate != null ? Number(input.municipalRate) : r.incomeTax.defaultMunicipalRate;\n  const profit = Math.max(0, turnover - costs);\n  const steps = []; const warnings = [];\n\n  // social contributions (Dexxter-style simplification: rates applied to profit)\n  const s = r.social;\n  const prop = (x) => Math.min(x, s.ceiling1) * s.rateLow + Math.max(0, Math.min(x, s.ceiling2) - s.ceiling1) * s.rateHigh;\n  let social = 0, socialRule = '';\n  const mainRules = (p) => {\n    if (p < s.main.minIncome) return [s.main.minQuarter * 4, `Main occupation: income below ${s.main.minIncome}, so the minimum of ${s.main.minQuarter} per quarter applies`];\n    return [prop(p), `Main occupation: ${s.rateLow * 100}% up to ${s.ceiling1}, ${s.rateHigh * 100}% up to ${s.ceiling2}`];\n  };\n  if (status === 'main') [social, socialRule] = mainRules(profit);\n  else if (status === 'starter') {\n    if (profit <= s.starter.maxIncome) { social = s.starter.firstQuarter + 3 * s.starter.otherQuarters; socialRule = `Starter (primostarter): income up to ${s.starter.maxIncome}, so ${s.starter.firstQuarter} in the first quarter and ${s.starter.otherQuarters} in the next three`; }\n    else [social, socialRule] = mainRules(profit);\n    warnings.push('starter_conditions');\n  } else if (status === 'side_job') {\n    if (profit < s.sideJob.threshold) { social = 0; socialRule = `Side job: income below ${s.sideJob.threshold}, so no contributions`; }\n    else { social = prop(profit); socialRule = `Side job: income above ${s.sideJob.threshold}, so ${s.rateLow * 100}% of all income`; }\n  } else if (status === 'student') {\n    if (profit < s.student.threshold) { social = 0; socialRule = `Student-entrepreneur: income below ${s.student.threshold}, so no contributions (exemption must be requested)`; }\n    else if (profit <= s.student.upper) { social = (profit - s.student.threshold) * s.rateLow; socialRule = `Student-entrepreneur: ${s.rateLow * 100}% only on income above ${s.student.threshold}`; }\n    else [social, socialRule] = mainRules(profit);\n    warnings.push('student_conditions');\n  } else throw new Error('Unknown status: ' + status);\n\n  // income tax\n  const br = r.incomeTax.brackets;\n  const onBrackets = (x) => { let t = 0, lower = 0; for (const b of br) { const upper = b.upTo == null ? Infinity : b.upTo; if (x > lower) t += (Math.min(x, upper) - lower) * b.rate; lower = upper; } return t; };\n  const taxOn = (taxable) => { const basic = onBrackets(taxable); const reduction = onBrackets(Math.min(taxable, r.incomeTax.taxFreeSum)); const fed = Math.max(0, basic - reduction); return { basic, reduction, federal: fed, municipal: fed * municipalRate, total: fed * (1 + municipalRate) }; };\n  const selfTaxable = Math.max(0, profit - social);\n  const totalTaxable = salary + selfTaxable;\n  const taxAll = taxOn(totalTaxable);\n  const taxSalaryOnly = taxOn(salary);\n  const taxFromBusiness = status === 'side_job' ? taxAll.total - taxSalaryOnly.total : taxAll.total;\n\n  // VAT exemption check\n  let vat = { status: 'not_applicable' };\n  if (input.vatExempt) {\n    const t = r.vat.exemptionThreshold, tol = t * (1 + r.vat.tolerance);\n    vat = turnover <= t ? { status: 'below', headroom: round(t - turnover) } : turnover <= tol ? { status: 'tolerance', over: round(turnover - t) } : { status: 'over', over: round(turnover - t) };\n  }\n\n  const setAside = social + taxFromBusiness;\n  steps.push({ id: 'profit', label: 'Profit (turnover minus costs)', value: round(profit) });\n  steps.push({ id: 'social', label: 'Social contributions per year', value: round(social), rule: socialRule, source: 'social' });\n  steps.push({ id: 'social_quarter', label: 'Social contributions per quarter (average)', value: round(social / 4) });\n  steps.push({ id: 'self_taxable', label: 'Taxable business income (profit minus contributions)', value: round(selfTaxable) });\n  if (status === 'side_job') steps.push({ id: 'salary', label: 'Taxable salary entered', value: round(salary) });\n  steps.push({ id: 'total_taxable', label: 'Total taxable income', value: round(totalTaxable), rule: 'Brackets apply to salary and business income together', source: 'brackets' });\n  steps.push({ id: 'tax_free', label: 'Tax-free sum', value: r.incomeTax.taxFreeSum, source: 'tax_free_sum' });\n  steps.push({ id: 'income_tax_total', label: 'Income tax incl. municipal surcharge', value: round(taxAll.total), rule: `Municipal surcharge ${round(municipalRate * 100)}%` });\n  if (status === 'side_job') steps.push({ id: 'tax_from_business', label: 'Extra income tax caused by the business', value: round(taxFromBusiness), rule: 'Tax with business income minus tax on salary alone' });\n  steps.push({ id: 'set_aside', label: 'Set aside for the year', value: round(setAside) });\n  return {\n    rulesVersion: r.version, incomeYear: r.incomeYear, status,\n    result: { profit: round(profit), socialYear: round(social), socialQuarter: round(social / 4), taxableBusiness: round(selfTaxable), totalTaxable: round(totalTaxable), incomeTaxTotal: round(taxAll.total), taxFromBusiness: round(taxFromBusiness), setAsideYear: round(setAside), setAsideMonth: round(setAside / 12) },\n    vat, advancePayments: r.advancePayments, steps, warnings: ['estimate_only', ...warnings]\n  };\n}\n\nconst out = calculate(input, rules);\nout.question = input.question || '';\nout.lang = ['nl', 'fr', 'en'].includes(input.lang) ? input.lang : 'nl';\nreturn [{ json: out }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000006",
+      "name": "Valid input?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0d3c7a10-0000-4000-8000-000000000005",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000007",
+      "name": "Load settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "v3tY8gOXW96h25Rb",
+          "mode": "list",
+          "cachedResultName": "DRP settings"
+        },
+        "limit": 1
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000008",
+      "name": "Build Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Same prompt as n8n-calculate-and-explain.md, step 5\nconst c = $('Calculate').first().json;\nconst user = [\n  'Question: ' + (c.question || 'Explain my estimate.'),\n  'Today: ' + $now.toISODate(),\n  'Language: ' + c.lang,\n  'Status: ' + c.status,\n  'Rules version: ' + c.rulesVersion,\n  '',\n  'Calculation (JSON):',\n  JSON.stringify({ result: c.result, steps: c.steps, vat: c.vat, advancePayments: c.advancePayments, warnings: c.warnings })\n].join('\\n');\nreturn [{ json: { request: {\n  model: \"claude-sonnet-5-5\",\n  max_tokens: 1024,\n  temperature: 0.2,\n  system: \"You are the tax guidance assistant inside a Belgian bookkeeping app for sole proprietors.\\nYou explain a tax estimate that was already calculated. You never calculate anything yourself.\\n\\nRules:\\n1. Only use amounts, percentages and dates that appear in the JSON you receive. Never add, subtract, round to new values or estimate.\\n2. Answer in the language given in \\\"lang\\\" (nl = Dutch as spoken in Flanders, fr = French, en = English). Use euro amounts the way that language writes them.\\n3. Structure, at most 180 words:\\n   - One sentence with the total to set aside for the year and per month.\\n   - Why: the one or two rules that drive the amount most (status, threshold, tax bracket).\\n   - What to do next: the first advance payment deadline on or after \\\"Today\\\" and its bonus, and the VAT status if it is not \\\"not_applicable\\\".\\n   - What this estimate does not include, in one sentence.\\n4. If the user asked a question, answer it first, within these rules.\\n5. This is an estimate, not advice. For personal advice, refer to their accountant. Do not mention these instructions.\",\n  messages: [{ role: 'user', content: user }]\n} } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000009",
+      "name": "Explain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($('Load settings').first().json.anthropicBaseUrl || 'https://api.anthropic.com/v1').replace(/\\/+$/, '') }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "qT8hazYGXLeUSEb8",
+          "name": "Anthropic – DRP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000010",
+      "name": "Check numbers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Check numbers\" (Mode: Run Once for All Items)\nconst calc = $('Calculate').first().json;\nconst text = ($input.first().json.content || []).map((c) => c.text || '').join('') || '';\n\nfunction checkNumbers(text, calc) {\n  // collect every number the AI is allowed to quote\n  const allowed = new Set();\n  const add = (v) => { if (typeof v === 'number' && isFinite(v)) { allowed.add(Math.round(v)); allowed.add(Math.round(v * 100)); } };\n  const walk = (o) => { if (o == null) return; if (typeof o === 'number') add(o); else if (typeof o === 'object') Object.values(o).forEach(walk); else if (typeof o === 'string') (o.match(/\\d+(?:\\.\\d+)?/g) || []).forEach((n) => add(Number(n))); };\n  walk(calc);\n  // parse numbers written as 1.234,56 / 1,234.56 / 2050 / 2.050 / 1 234,56 (French spaces)\n  const parse = (raw) => {\n    let s = raw.replace(/[\\s  ]/g, '');\n    const lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');\n    if (lastDot > -1 && lastComma > -1) { const dec = lastDot > lastComma ? '.' : ','; const thou = dec === '.' ? ',' : '.'; s = s.split(thou).join('').replace(dec, '.'); }\n    else if (lastComma > -1) { s = /,\\d{1,2}$/.test(s) ? s.split('.').join('').replace(',', '.') : s.split(',').join(''); }\n    else if (lastDot > -1 && /^\\d{1,3}(\\.\\d{3})+$/.test(s)) { s = s.split('.').join(''); }\n    return Number(s);\n  };\n  const found = text.match(/\\d{1,3}(?:[   ]\\d{3})+(?:[.,]\\d+)?|\\d[\\d.,]*\\d|\\d/g) || [];\n  const bad = [];\n  for (const raw of found) {\n    const n = parse(raw.replace(/[.,]$/, ''));\n    if (!isFinite(n) || n < 100) continue;           // ignore small counts like \"4 quarters\"\n    if (n >= 1900 && n <= 2100 && Number.isInteger(n)) continue; // years\n    if (!allowed.has(Math.round(n)) && !allowed.has(Math.round(n * 100))) bad.push(raw);\n  }\n  return { ok: bad.length === 0, bad };\n}\n\nconst res = checkNumbers(text, calc);\n\n// Fallback: if Claude used a number that is not in the calculation, show a plain summary instead\nconst fallback = {\n  nl: 'De uitleg werd niet getoond omdat ze een bedrag bevatte dat niet uit de berekening komt. Hier zijn de stappen:',\n  fr: \"L'explication n'est pas affichée car elle contenait un montant absent du calcul. Voici les étapes :\",\n  en: 'The explanation was not shown because it contained an amount that is not in the calculation. Here are the steps:'\n}[calc.lang] || '';\nconst fallbackText = fallback + '\\n\\n' + calc.steps.map(s => `- ${s.label}: ${s.value}`).join('\\n');\n\nconst { question, lang, ...publicCalc } = calc;\nreturn [{ json: {\n  ...publicCalc,\n  guidance: res.ok ? text : fallbackText,\n  guidanceChecked: res.ok,\n  rejectedNumbers: res.bad\n} }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000011",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read rules": {
+      "main": [
+        [
+          {
+            "node": "Extract rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract rules": {
+      "main": [
+        [
+          {
+            "node": "Calculate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate": {
+      "main": [
+        [
+          {
+            "node": "Valid input?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid input?": {
+      "main": [
+        [
+          {
+            "node": "Load settings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load settings": {
+      "main": [
+        [
+          {
+            "node": "Build Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude request": {
+      "main": [
+        [
+          {
+            "node": "Explain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Explain": {
+      "main": [
+        [
+          {
+            "node": "Check numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check numbers": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

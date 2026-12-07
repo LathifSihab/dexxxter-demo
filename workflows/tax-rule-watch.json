@@ -1,0 +1,495 @@
+{
+  "name": "Tax rule watch",
+  "nodes": [
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000012",
+      "name": "Simulate rule change",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000013",
+      "name": "Source text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Demo stand-in for a page the real watch would download.\n// Paraphrased from Forum for the Future's summary of the law of 15 July 2026.\nreturn [{ json: {\n  title: 'Law of 15 July 2026 reforming personal income tax (Belgian Official Gazette, 29 July 2026)',\n  url: 'https://blog.forumforthefuture.be/nl/article/personenbelasting-hervormd-wat-moet-u-hierover-weten/32238',\n  text: 'De wet van 15 juli 2026 houdende hervorming van de personenbelasting werd op 29 juli 2026 bekendgemaakt in het Belgisch Staatsblad. Voor inkomstenjaar 2026 wordt de belastingvrije som verhoogd van 11.180 EUR naar 11.550 EUR.'\n} }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000014",
+      "name": "Read rules",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "PLACEHOLDER_RULES_PATH",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000015",
+      "name": "Extract rules",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "data",
+        "destinationKey": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000016",
+      "name": "Load settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "v3tY8gOXW96h25Rb",
+          "mode": "list",
+          "cachedResultName": "DRP settings"
+        },
+        "limit": 1
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000017",
+      "name": "Build Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Same prompt as n8n-rule-watch.md, step 5\nconst loaded = $('Extract rules').first().json;\nconst src = $('Source text').first().json;\nconst user = 'Rules file (JSON):\\n' + JSON.stringify(loaded.data ?? loaded) + '\\n\\nSource: ' + src.title + '\\nText:\\n' + src.text;\nreturn [{ json: { request: {\n  model: \"claude-sonnet-5-5\",\n  max_tokens: 1024,\n  temperature: 0,\n  system: \"You compare a Belgian tax source text with the current rules file of a tax calculator.\\nReturn ONLY JSON in this shape, no other text:\\n{\\\"changes\\\":[{\\\"key\\\":\\\"<path>\\\",\\\"newValue\\\":<number>,\\\"quote\\\":\\\"<exact words from the source that state the new value>\\\"}]}\\n\\nRules:\\n- Only report values that the source text clearly states as new for the same income year as the rules file.\\n- Allowed keys: incomeTax.taxFreeSum, social.rateLow, social.ceiling1, social.rateHigh, social.ceiling2, social.main.minIncome, social.main.minQuarter, social.starter.maxIncome, social.starter.firstQuarter, social.starter.otherQuarters, social.sideJob.threshold, social.student.threshold, social.student.upper, vat.exemptionThreshold, vat.tolerance.\\n- Rates are decimals (20.5% = 0.205). Amounts are plain numbers (11.550 EUR = 11550).\\n- The quote must be copied word for word from the source.\\n- If nothing changes, return {\\\"changes\\\":[]}.\",\n  messages: [{ role: 'user', content: user }]\n} } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000018",
+      "name": "Draft the change",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($('Load settings').first().json.anthropicBaseUrl || 'https://api.anthropic.com/v1').replace(/\\/+$/, '') }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "qT8hazYGXLeUSEb8",
+          "name": "Anthropic – DRP"
+        }
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000019",
+      "name": "Validate proposal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Validate proposal\" (Mode: Run Once for All Items)\nconst raw = ($input.first().json.content || []).map((c) => c.text || '').join('') || '';\nconst loaded = $('Extract rules').first().json;\nconst rules = loaded.data ?? loaded;\nconst source = $('Source text').first().json;\n\n// Only these values may change through the watch. A new income year gets a new file once a year.\nconst ALLOWED = [\n  'incomeTax.taxFreeSum',\n  'social.rateLow', 'social.ceiling1', 'social.rateHigh', 'social.ceiling2',\n  'social.main.minIncome', 'social.main.minQuarter',\n  'social.starter.maxIncome', 'social.starter.firstQuarter', 'social.starter.otherQuarters',\n  'social.sideJob.threshold', 'social.student.threshold', 'social.student.upper',\n  'vat.exemptionThreshold', 'vat.tolerance'\n];\n\nlet proposal;\ntry { proposal = JSON.parse(raw.replace(/```json|```/g, '').trim()); }\ncatch (e) { return [{ json: { changes: [], error: 'Claude did not return valid JSON', raw } }]; }\n\nconst get = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);\nconst setPath = (o, p, v) => { const ks = p.split('.'); let a = o; ks.slice(0, -1).forEach((k) => { a = a[k]; }); a[ks.at(-1)] = v; };\nconst digits = (s) => String(s).replace(/[^\\d]/g, '');\nconst quoted = (c) => [c.newValue, c.newValue * 100].some((v) => digits(c.quote).includes(digits(Number(v.toFixed(2)))));\n\nconst changes = [], rejected = [];\nfor (const c of proposal.changes || []) {\n  const reason = !ALLOWED.includes(c.key) ? 'key not allowed'\n    : typeof c.newValue !== 'number' ? 'value is not a number'\n    : c.newValue === get(rules, c.key) ? 'no change'\n    : !quoted(c) ? 'new value not found in the quote'\n    : null;\n  if (reason) rejected.push({ ...c, reason });\n  else changes.push({ key: c.key, oldValue: get(rules, c.key), newValue: c.newValue, quote: c.quote });\n}\n\nconst newRules = JSON.parse(JSON.stringify(rules));\nchanges.forEach((c) => setPath(newRules, c.key, c.newValue));\nconst today = new Date().toISOString().slice(0, 10);\nnewRules.version = `${rules.incomeYear}.${(rules.changelog || []).length + 1}`;\nnewRules.changelog = [...(rules.changelog || []), { date: today, source: source.url, changes }];\n\nconst approvalText = changes.length\n  ? `Tax rule change found in: ${source.title}\\n\\n` +\n    changes.map((c) => `- ${c.key}: ${c.oldValue} → ${c.newValue}\\n  \"${c.quote}\"`).join('\\n') +\n    `\\n\\nSource: ${source.url}\\nApprove to publish rules version ${newRules.version}.`\n  : '';\n\nreturn [{ json: { changes, rejected, approvalText, newRules } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000021",
+      "name": "Anything to approve?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0d3c7a10-0000-4000-8000-000000000020",
+              "leftValue": "={{ $json.changes.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000022",
+      "name": "Build approval email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Approval email with Approve / Reject links that resume \"Wait for approval\"\nconst p = $('Validate proposal').first().json;\nconst settings = $('Load settings').first().json;\nconst resume = $execution.resumeUrl;\nconst sep = resume.includes('?') ? '&' : '?';\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[ch]));\nconst rows = p.changes.map((c) => '<tr><td style=\"padding:6px 12px 6px 0\"><code>' + esc(c.key) + '</code></td><td style=\"padding:6px 12px 6px 0\">' + esc(c.oldValue) + ' &rarr; <b>' + esc(c.newValue) + '</b></td><td style=\"padding:6px 0;color:#555\"><i>&ldquo;' + esc(c.quote) + '&rdquo;</i></td></tr>').join('');\nconst html = '<div style=\"font-family:Arial,sans-serif;font-size:14px;line-height:1.5;max-width:640px\">'\n  + '<p>The tax rule watch found a change in: <b>' + esc($('Source text').first().json.title) + '</b></p>'\n  + '<table style=\"border-collapse:collapse\">' + rows + '</table>'\n  + '<p>Source: <a href=\"' + esc($('Source text').first().json.url) + '\">' + esc($('Source text').first().json.url) + '</a></p>'\n  + '<p>Approving publishes rules version <b>' + esc(p.newRules.version) + '</b>. The calculator uses it on the next request.</p>'\n  + '<p style=\"margin-top:18px\"><a href=\"' + resume + sep + 'approve=1\" style=\"background:#1a7f37;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none\">Approve</a>'\n  + ' &nbsp; <a href=\"' + resume + sep + 'approve=0\">Reject</a></p></div>';\nreturn [{ json: {\n  from: settings.mailFrom,\n  to: \"Lathif.Sihab-Dewantoro@drpbuildlab.com\",\n  subject: 'Tax rule change: approve?',\n  html,\n  text: p.approvalText\n} }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000023",
+      "name": "Ask the accountant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.resend.com/emails",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": false,
+        "headerParameters": {
+          "parameters": []
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ from: $json.from, to: [$json.to], subject: $json.subject, html: $json.html, text: $json.text }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "EnVWZO41HEVPBysM",
+          "name": "Resend – DRP"
+        }
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000024",
+      "name": "Wait for approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        -100
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "limitWaitTime": true,
+        "resumeAmount": 7,
+        "resumeUnit": "days",
+        "options": {
+          "responseData": "Thank you, your answer was recorded. You can close this tab."
+        }
+      },
+      "webhookId": "7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6072"
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000026",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0d3c7a10-0000-4000-8000-000000000025",
+              "leftValue": "={{ $json.query.approve }}",
+              "rightValue": "1",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000027",
+      "name": "New rules only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Validate proposal').first().json.newRules }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000028",
+      "name": "To JSON file",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        3080,
+        -200
+      ],
+      "parameters": {
+        "operation": "toJson",
+        "mode": "each",
+        "options": {
+          "format": true,
+          "fileName": "tax-rules.json"
+        }
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000029",
+      "name": "Save rules",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        3300,
+        -200
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "PLACEHOLDER_RULES_PATH",
+        "dataPropertyName": "data",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Simulate rule change": {
+      "main": [
+        [
+          {
+            "node": "Source text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Source text": {
+      "main": [
+        [
+          {
+            "node": "Read rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read rules": {
+      "main": [
+        [
+          {
+            "node": "Extract rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract rules": {
+      "main": [
+        [
+          {
+            "node": "Load settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load settings": {
+      "main": [
+        [
+          {
+            "node": "Build Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude request": {
+      "main": [
+        [
+          {
+            "node": "Draft the change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft the change": {
+      "main": [
+        [
+          {
+            "node": "Validate proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate proposal": {
+      "main": [
+        [
+          {
+            "node": "Anything to approve?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to approve?": {
+      "main": [
+        [
+          {
+            "node": "Build approval email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build approval email": {
+      "main": [
+        [
+          {
+            "node": "Ask the accountant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the accountant": {
+      "main": [
+        [
+          {
+            "node": "Wait for approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for approval": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "New rules only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New rules only": {
+      "main": [
+        [
+          {
+            "node": "To JSON file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To JSON file": {
+      "main": [
+        [
+          {
+            "node": "Save rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tax guidance demo 2026</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --ink: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+    --accent: #1f6feb; --accent-soft: #e8f0fe; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+    --radius: 10px; --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.5; }
+  header { display: flex; align-items: baseline; gap: 12px; padding: 18px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 18px; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  header .version { margin-left: auto; font-size: 12px; color: var(--muted); }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px 28px; max-width: 1280px; margin: 0 auto; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  form label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
+  form label:first-child { margin-top: 0; }
+  form .hint { font-weight: 400; color: var(--muted); }
+  input, select, textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  textarea { resize: vertical; min-height: 64px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+  .check input { width: auto; }
+  button { margin-top: 16px; width: 100%; padding: 10px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 600px) { .cards { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .card .label { font-size: 13px; color: var(--muted); }
+  .card .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card.primary { background: var(--accent-soft); border-color: #c7d8fb; }
+  .right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 16px; }
+  td .rule { display: block; color: var(--muted); font-size: 12px; }
+  tr.total td { font-weight: 700; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .row2 { grid-template-columns: 1fr; } }
+  .pay li { display: flex; justify-content: space-between; padding: 4px 0; font-variant-numeric: tabular-nums; }
+  .pay li.next { font-weight: 700; color: var(--accent); }
+  .pay li.past { color: var(--muted); text-decoration: line-through; }
+  ul.plain { list-style: none; margin: 0; padding: 0; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+  .badge.ok { background: #dafbe1; color: var(--ok); }
+  .badge.warn { background: #fff8c5; color: var(--warn); }
+  .guidance p { margin: 0 0 10px; }
+  .guidance ul { margin: 0 0 10px; padding-left: 20px; }
+  .notes { color: var(--muted); font-size: 13px; }
+  .error { color: var(--bad); }
+  .empty { color: var(--muted); text-align: center; padding: 48px 16px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tax guidance 2026</h1>
+  <span class="sub">Estimate for sole proprietors in Belgium. Demo only, not tax advice.</span>
+  <span class="version" id="version">Rules version: none loaded yet</span>
+</header>
+
+<main>
+  <form class="panel" id="form">
+    <label for="status">Status</label>
+    <select id="status" name="status">
+      <option value="side_job">Side job (bijberoep)</option>
+      <option value="main">Main occupation (hoofdberoep)</option>
+      <option value="starter">Starter (primostarter, first year)</option>
+      <option value="student">Student-entrepreneur</option>
+    </select>
+
+    <label for="turnover">Turnover <span class="hint">EUR excl. VAT</span></label>
+    <input id="turnover" name="turnover" type="number" min="0" step="0.01" value="10000" required>
+
+    <label for="costs">Business costs <span class="hint">EUR</span></label>
+    <input id="costs" name="costs" type="number" min="0" step="0.01" value="0">
+
+    <div id="salaryRow">
+      <label for="salaryTaxable">Taxable salary <span class="hint">from your last tax assessment</span></label>
+      <input id="salaryTaxable" name="salaryTaxable" type="number" min="0" step="0.01" value="30000">
+    </div>
+
+    <label for="municipalRate">Municipal surcharge <span class="hint">%</span></label>
+    <input id="municipalRate" name="municipalRate" type="number" min="0" max="9" step="0.1" value="7">
+
+    <label class="check"><input id="vatExempt" name="vatExempt" type="checkbox"> I use the small business VAT exemption</label>
+
+    <label for="lang">Language of the explanation</label>
+    <select id="lang" name="lang">
+      <option value="nl">Nederlands</option>
+      <option value="fr">Français</option>
+      <option value="en">English</option>
+    </select>
+
+    <label for="question">Your question <span class="hint">optional</span></label>
+    <textarea id="question" name="question">Hoeveel moet ik opzij zetten en wanneer betaal ik?</textarea>
+
+    <button type="submit" id="submit">Calculate and explain</button>
+    <p class="error hidden" id="error" role="alert"></p>
+  </form>
+
+  <section class="right" aria-live="polite">
+    <div class="panel empty" id="empty">Enter your figures and press <strong>Calculate and explain</strong>.</div>
+
+    <div id="result" class="right hidden">
+      <div class="cards">
+        <div class="card primary"><div class="label">Set aside per year</div><div class="value" id="cYear"></div></div>
+        <div class="card"><div class="label">Set aside per month</div><div class="value" id="cMonth"></div></div>
+        <div class="card"><div class="label">Social contributions per quarter</div><div class="value" id="cQuarter"></div></div>
+      </div>
+
+      <div class="panel">
+        <h2>Explanation <span class="badge" id="checked"></span></h2>
+        <div class="guidance" id="guidance"></div>
+      </div>
+
+      <div class="row2">
+        <div class="panel">
+          <h2>How we got here</h2>
+          <table><tbody id="steps"></tbody></table>
+        </div>
+        <div class="right">
+          <div class="panel">
+            <h2>Advance payments 2026</h2>
+            <ul class="plain pay" id="payments"></ul>
+          </div>
+          <div class="panel hidden" id="vatPanel">
+            <h2>VAT exemption</h2>
+            <p id="vat" style="margin:0"></p>
+          </div>
+          <div class="panel">
+            <h2>Good to know</h2>
+            <ul class="notes" id="warnings" style="margin:0;padding-left:18px"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// Keep the webhook URL in this one line (ngrok URLs change on restart).
+const N8N_URL = 'https://never-pug-motivate.ngrok-free.dev/webhook/tax-sim';
+
+const $ = (id) => document.getElementById(id);
+const eur = (n) => new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(n);
+const pct = (n) => new Intl.NumberFormat('nl-BE', { style: 'percent', maximumFractionDigits: 1 }).format(n);
+const date = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' });
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const WARNINGS = {
+  estimate_only: 'This is an estimate, not advice. Family situation, other deductions, the social insurance fund\'s management fee, the flat-rate cost option and the entrepreneur deduction (from 2027) are not included.',
+  starter_conditions: 'Assumes you meet the primostarter conditions and requested the reduction.',
+  student_conditions: 'Assumes you meet the student-entrepreneur conditions and requested the exemption.'
+};
+
+// Minimal, safe markdown: escape first, then **bold**, bullet lists and paragraphs.
+function renderMarkdown(md) {
+  const lines = esc(md).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').split('\n');
+  let html = '', inList = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    const item = line.match(/^[-*•]\s+(.*)/);
+    if (item) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${item[1]}</li>`; continue; }
+    if (inList) { html += '</ul>'; inList = false; }
+    if (line.replace(/^#+\s*/, '')) html += `<p>${line.replace(/^#+\s*/, '')}</p>`;
+  }
+  return html + (inList ? '</ul>' : '');
+}
+
+function toggleSalary() { $('salaryRow').classList.toggle('hidden', $('status').value !== 'side_job'); }
+$('status').addEventListener('change', toggleSalary);
+toggleSalary();
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('error').classList.add('hidden');
+  $('submit').disabled = true; $('submit').textContent = 'Calculating…';
+  const body = {
+    status: $('status').value,
+    turnover: Number($('turnover').value),
+    costs: Number($('costs').value) || 0,
+    salaryTaxable: Number($('salaryTaxable').value) || 0,
+    municipalRate: Number($('municipalRate').value) / 100,
+    vatExempt: $('vatExempt').checked,
+    question: $('question').value.trim(),
+    lang: $('lang').value
+  };
+  try {
+    const res = await fetch(N8N_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(`n8n answered ${res.status}. Is the workflow active?`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    render(data);
+  } catch (err) {
+    $('error').textContent = err.message === 'Failed to fetch' ? 'Could not reach n8n at ' + N8N_URL + '. Is it running?' : err.message;
+    $('error').classList.remove('hidden');
+  } finally {
+    $('submit').disabled = false; $('submit').textContent = 'Calculate and explain';
+  }
+});
+
+function render(d) {
+  $('version').textContent = `Rules version ${d.rulesVersion}`;
+  $('cYear').textContent = eur(d.result.setAsideYear);
+  $('cMonth').textContent = eur(d.result.setAsideMonth);
+  $('cQuarter').textContent = eur(d.result.socialQuarter);
+
+  if (d.guidance) {
+    $('guidance').innerHTML = renderMarkdown(d.guidance);
+    $('checked').className = 'badge ' + (d.guidanceChecked ? 'ok' : 'warn');
+    $('checked').textContent = d.guidanceChecked ? 'numbers checked' : 'replaced by plain steps';
+  } else {
+    $('guidance').innerHTML = '<p class="notes">The explanation is not available right now. The numbers and steps below are complete.</p>';
+    $('checked').className = 'badge hidden';
+  }
+
+  const last = d.steps.length - 1;
+  $('steps').innerHTML = d.steps.map((s, i) => `
+    <tr class="${i === last ? 'total' : ''}">
+      <td>${esc(s.label)}${s.rule ? `<span class="rule">${esc(s.rule)}</span>` : ''}</td>
+      <td class="num">${eur(s.value)}</td>
+    </tr>`).join('');
+
+  const today = new Date().toISOString().slice(0, 10);
+  const next = d.advancePayments.find((p) => p.deadline >= today);
+  $('payments').innerHTML = d.advancePayments.map((p) => `
+    <li class="${p === next ? 'next' : p.deadline < today ? 'past' : ''}">
+      <span>${esc(p.label)} · ${date(p.deadline)}</span><span>bonus ${pct(p.bonus)}</span>
+    </li>`).join('');
+
+  const vatText = {
+    below: (v) => `You are under the EUR 25,000 threshold, with ${eur(v.headroom)} of room left.`,
+    tolerance: (v) => `You are ${eur(v.over)} over the threshold, within the 10% tolerance: you stay exempt until year end, then you charge VAT.`,
+    over: (v) => `You are ${eur(v.over)} over the threshold, beyond the 10% tolerance: you must charge VAT during the year.`
+  }[d.vat.status];
+  $('vatPanel').classList.toggle('hidden', !vatText);
+  if (vatText) $('vat').textContent = vatText(d.vat);
+
+  $('warnings').innerHTML = d.warnings.map((w) => `<li>${esc(WARNINGS[w] || w)}</li>`).join('');
+
+  $('empty').classList.add('hidden');
+  $('result').classList.remove('hidden');
+}
+</script>
+</body>
+</html>

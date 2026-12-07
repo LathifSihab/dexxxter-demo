@@ -1,0 +1,31 @@
+{
+  "version": "2026.0",
+  "incomeYear": 2026,
+  "incomeTax": {
+    "brackets": [
+      { "upTo": 16720, "rate": 0.25 },
+      { "upTo": 29510, "rate": 0.40 },
+      { "upTo": 51070, "rate": 0.45 },
+      { "upTo": null, "rate": 0.50 }
+    ],
+    "taxFreeSum": 11180,
+    "defaultMunicipalRate": 0.07
+  },
+  "social": {
+    "rateLow": 0.205, "ceiling1": 75024.54,
+    "rateHigh": 0.1416, "ceiling2": 110562.42,
+    "main": { "minIncome": 17374.08, "minQuarter": 890.42 },
+    "starter": { "maxIncome": 8972.07, "firstQuarter": 341.30, "otherQuarters": 459.82 },
+    "sideJob": { "threshold": 1922.16 },
+    "student": { "threshold": 8687.04, "upper": 17374.08 }
+  },
+  "vat": { "exemptionThreshold": 25000, "tolerance": 0.10 },
+  "advancePayments": [
+    { "label": "VA1", "deadline": "2026-04-10", "bonus": 0.03 },
+    { "label": "VA2", "deadline": "2026-07-10", "bonus": 0.025 },
+    { "label": "VA3", "deadline": "2026-10-12", "bonus": 0.02 },
+    { "label": "VA4", "deadline": "2026-12-21", "bonus": 0.015 },
+    { "label": "VA5", "deadline": "2027-02-22", "bonus": 0.01 }
+  ],
+  "changelog": []
+}
