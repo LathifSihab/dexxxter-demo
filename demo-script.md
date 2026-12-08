@@ -1,14 +1,15 @@
-# Demo script (about 8 minutes)
+# Demo script (about 9 minutes)
 
 Goal: show Dexxter that the simulator explains numbers its users already ask about, that every number comes from fixed rules, and that rule changes reach users only after an accountant approves.
 
 ## Before the meeting
 
 - [ ] Reset `tax-rules.json` to version `2026.0` (tax-free sum 11,180)
-- [ ] "Tax simulate and explain" is active; the curl test in `n8n-calculate-and-explain.md` returns `guidanceChecked: true`
+- [ ] "Tax simulate and explain" and "Tax rule check (dashboard)" are active; the curl test in `n8n-calculate-and-explain.md` returns `guidanceChecked: true`
 - [ ] The dashboard runs on the same laptop and calls n8n on localhost
 - [ ] Gmail or Slack is open in a second tab for the approval message
 - [ ] A screen recording of a full run is ready, in case the network fails
+- [ ] Reload the dashboard so "More details" is empty (no fund fee, 0 children); the numbers in sections 2 to 5 assume that
 
 ## 1. The problem (1 minute)
 
@@ -67,13 +68,39 @@ Optional: pin a fake Claude answer containing "€ 6.000" on the Explain node an
 ## 5. A rule change, live (2 minutes)
 
 1. Run main occupation, turnover 40,000, costs 0. Expected: income tax 8,058.71, set aside 16,258.71, rules version `2026.0`.
-2. Run "Tax rule watch". Show the approval message: tax-free sum 11,180 → 11,550, with the quote from the July 2026 law.
-3. Click **Approve**.
+2. Click **Check for rule updates** at the top of the dashboard. The dialog shows the July 2026 law, its quote and the change: tax-free sum 11,180 → 11,550, version `2026.0` → `2026.1`.
+3. Read the question "Do you want to use this regulation as the source of information?" and click **Yes, use it**. The estimate recalculates by itself.
+   Alternative, for the accountant's email path: run "Tax rule watch" in n8n and click **Approve** in the email.
 4. Run the same case again. Expected: income tax 7,959.73, set aside 16,159.73, rules version `2026.1`, which is 98.98 less tax.
 
 Say: "Nobody touched the calculator. The rules changed in one file, after the accountant approved, and every user gets the new numbers on their next visit."
 
-## 6. Close (1 minute)
+## 6. Your own details (1 minute)
+
+Keep the same case (main occupation, turnover 40,000, rules version `2026.1`). Open **More details (optional)** and enter:
+
+| Field | Value |
+| --- | --- |
+| Social insurance fund fee | 3.95 |
+| Dependent children | 1 |
+
+Expected on screen:
+
+| Item | Amount |
+| --- | --- |
+| Social insurance fund fee | 323.90 a year |
+| Paid to the fund per quarter | 2,130.98 |
+| Tax-free sum | 13,680 (11,550 plus 2,130 for one child) |
+| Income tax | 7,234.00 |
+| Set aside | 15,757.90 a year (1,313.16 a month), 401.83 less than before |
+
+Point at the two new lines in "how we got here" and at "Good to know": the note about the missing fund fee is gone, and a note now says the full child supplement is assumed.
+
+Say: "The fee adds 323.90, but it is deductible, so it costs about 168 net. One child saves about 570 in tax. The estimate gets closer to the user's real situation, and the screen still says what it leaves out."
+
+If asked why children change nothing for a side job: the salary already uses the supplement, and the employer withholds tax on it, so the extra tax caused by the business stays the same.
+
+## 7. Close (1 minute)
 
 - Phase 1 needs no access to Dexxter's systems: it can run as a public page on dexxter.be.
 - The same rules file and explanations can later sit behind the in-app estimate.
@@ -85,4 +112,5 @@ Say: "Nobody touched the calculator. The rules changed in one file, after the ac
 | --- | --- |
 | Claude is slow or fails | The dashboard still shows the numbers and the steps; say the explanation layer is optional |
 | ngrok or the network fails | Use localhost, or play the recording |
+| The rule check says "Could not check right now" | Click the button again (Claude may have been slow), or use the "Tax rule watch" email path |
 | Approval message doesn't arrive | Open `{{ $execution.resumeUrl }}` from the Wait node, or show the recording |

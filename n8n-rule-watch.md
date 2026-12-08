@@ -91,8 +91,9 @@ const ALLOWED = [
   'vat.exemptionThreshold', 'vat.tolerance'
 ];
 
+// Claude sometimes writes a sentence before the JSON; parse only the object itself.
 let proposal;
-try { proposal = JSON.parse(raw.replace(/```json|```/g, '').trim()); }
+try { proposal = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }
 catch (e) { return [{ json: { changes: [], error: 'Claude did not return valid JSON', raw } }]; }
 
 const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -163,3 +164,79 @@ Replace nodes 1 and 2:
 4. **Crypto** node (SHA256) on the text, compared with the last hashes stored in a small `source-hashes.json`. Continue only for sources whose hash changed, and save the new hashes.
 
 Everything from node 3 onward stays the same. A new income year gets a new rules file once a year, prepared and checked by the accountant; the watch handles changes during the year.
+
+## Dashboard button: check and approve on the screen
+
+The dashboard has a **Check for rule updates** button. It shows the latest regulation and asks: "Do you want to use this regulation as the source of information?" **Yes** saves the new rules, **No** changes nothing. This runs in a separate workflow, "Tax rule check (dashboard)", with two webhooks. It must be active.
+
+Steps 2 to 6 are the same nodes as above, with the same code and prompt. The browser never sends rule values: the server keeps the proposal it made, and Yes only sends its id.
+
+**Check** (`POST /webhook/tax-rule-check`, no body)
+
+| # | Node | Type | Job |
+| --- | --- | --- | --- |
+| 1 | Check request | Webhook, Respond: Using 'Respond to Webhook' node, CORS `*` | Called by the button |
+| 2–6 | Source text … Validate proposal | as above | Claude drafts, the Code node validates |
+| 7 | Remember proposal | Code | Keeps the proposal on the server, builds the answer |
+| 8 | Respond with proposal | Respond to Webhook (JSON) | `{{ $json }}` |
+
+**Apply** (`POST /webhook/tax-rule-apply`, body `{ "proposalId": "..." }`)
+
+| # | Node | Type | Job |
+| --- | --- | --- | --- |
+| 1 | Apply request | Webhook, as above | Called by Yes |
+| 2–3 | Read current rules, Extract current rules | as nodes 3–4 | The rules as they are now |
+| 4 | Check proposal | Code | Same proposal, made from the same rules version? |
+| 5 | Safe to apply? | If | `{{ $json.ok }}` is true |
+| 6 | Rules to save | Code | `return [{ json: $('Check proposal').first().json.newRules }];` |
+| 7–8 | To JSON file, Save rules | as nodes 11–12 | Overwrites `tax-rules.json` |
+| 9 | Applied | Code | Forgets the proposal, builds the answer |
+| 10 | Respond with result | Respond to Webhook (JSON) | `{{ $json }}`; the false branch of node 5 goes here too |
+
+The proposal is kept in the workflow's static data. n8n only saves static data in production runs (active workflow, production webhook URL), not in test runs from the editor.
+
+### 7. Remember proposal (Code node)
+
+```javascript
+// Code node "Remember proposal": keeps the proposal on the server and answers the dashboard
+const p = $('Validate proposal').first().json;
+const loaded = $('Extract rules').first().json;
+const rules = loaded.data ?? loaded;
+const source = $('Source text').first().json;
+const store = $getWorkflowStaticData('global');
+const id = p.changes.length ? Date.now().toString(36) + Math.random().toString(36).slice(2, 8) : null;
+store.pending = id ? { id, baseVersion: rules.version, newRules: p.newRules } : null;
+return [{ json: {
+  found: Boolean(id),
+  error: p.error || null,
+  proposalId: id,
+  currentVersion: rules.version,
+  newVersion: id ? p.newRules.version : rules.version,
+  source: { title: source.title, url: source.url, text: source.text },
+  changes: p.changes
+} }];
+```
+
+### 4. Check proposal (Code node)
+
+```javascript
+// Code node "Check proposal": only the proposal this server made, and only on the rules it was made from
+const body = $('Apply request').first().json.body || {};
+const loaded = $('Extract current rules').first().json;
+const current = loaded.data ?? loaded;
+const pending = $getWorkflowStaticData('global').pending;
+const error = !pending ? 'There is no update waiting. Check for updates again.'
+  : body.proposalId !== pending.id ? 'This update is out of date. Check for updates again.'
+  : current.version !== pending.baseVersion ? `The rules changed to version ${current.version} in the meantime. Check for updates again.`
+  : null;
+return [{ json: error ? { ok: false, error } : { ok: true, newRules: pending.newRules } }];
+```
+
+### 9. Applied (Code node)
+
+```javascript
+// Code node "Applied": the rules are saved, so forget the proposal
+const saved = $('Check proposal').first().json.newRules;
+$getWorkflowStaticData('global').pending = null;
+return [{ json: { ok: true, rulesVersion: saved.version } }];
+```

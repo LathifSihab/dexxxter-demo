@@ -12,7 +12,7 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.5; }
-  header { display: flex; align-items: baseline; gap: 12px; padding: 18px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; padding: 18px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
   header h1 { margin: 0; font-size: 18px; }
   header .sub { color: var(--muted); font-size: 13px; }
   header .version { margin-left: auto; font-size: 12px; color: var(--muted); }
@@ -30,8 +30,19 @@
   details.more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
   details.more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
   details.more label:first-of-type { margin-top: 10px; }
-  button { margin-top: 16px; width: 100%; padding: 10px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: wait; }
+  form button { margin-top: 16px; width: 100%; padding: 10px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
+  form button:disabled { opacity: .6; cursor: wait; }
+  .btn { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  .btn:hover { border-color: #c4c9d0; }
+  .btn.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+  .btn:disabled { opacity: .6; cursor: wait; }
+  dialog { width: min(560px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); }
+  dialog::backdrop { background: rgba(27, 31, 36, .45); }
+  dialog h2 { font-size: 17px; }
+  dialog blockquote { margin: 10px 0 14px; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--bg); font-size: 13px; color: var(--muted); }
+  dialog td.num { white-space: normal; }
+  dialog .ask { margin: 16px 0 4px; font-weight: 600; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
   @media (max-width: 600px) { .cards { grid-template-columns: 1fr; } }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
@@ -67,7 +78,14 @@
   <h1>Tax guidance 2026</h1>
   <span class="sub">Estimate for sole proprietors in Belgium. Demo only, not tax advice.</span>
   <span class="version" id="version">Rules version: none loaded yet</span>
+  <button type="button" class="btn" id="checkRules">Check for rule updates</button>
 </header>
+
+<dialog id="rulesDialog" aria-labelledby="rulesTitle">
+  <h2 id="rulesTitle"></h2>
+  <div id="rulesBody" aria-live="polite"></div>
+  <div class="actions" id="rulesActions"></div>
+</dialog>
 
 <main>
   <form class="panel" id="form">
@@ -158,14 +176,30 @@
 </main>
 
 <script>
-// Keep the webhook URL in this one line (ngrok URLs change on restart).
-const N8N_URL = 'https://never-pug-motivate.ngrok-free.dev/webhook/tax-sim';
+// Keep the n8n URL in this one line (ngrok URLs change on restart).
+const N8N_URL = 'https://never-pug-motivate.ngrok-free.dev';
 
 const $ = (id) => document.getElementById(id);
 const eur = (n) => new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(n);
 const pct = (n) => new Intl.NumberFormat('nl-BE', { style: 'percent', maximumFractionDigits: 1 }).format(n);
 const date = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' });
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// POST to one of the n8n webhooks: tax-sim, tax-rule-check, tax-rule-apply.
+async function callN8n(path, body = {}) {
+  let res;
+  try {
+    res = await fetch(`${N8N_URL}/webhook/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+      body: JSON.stringify(body)
+    });
+  } catch (err) {
+    throw new Error(`Could not reach n8n at ${N8N_URL}. Is it running?`);
+  }
+  if (!res.ok) throw new Error(`n8n answered ${res.status}. Is the workflow active?`);
+  return res.json();
+}
 
 const WARNINGS = {
   estimate_only: 'This is an estimate, not advice. A partner\'s income, the extra amount for children under 3, the refundable child tax credit, other deductions, the flat-rate cost option and the entrepreneur deduction (from 2027) are not included.',
@@ -210,22 +244,105 @@ $('form').addEventListener('submit', async (e) => {
     lang: $('lang').value
   };
   try {
-    const res = await fetch(N8N_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) throw new Error(`n8n answered ${res.status}. Is the workflow active?`);
-    const data = await res.json();
+    const data = await callN8n('tax-sim', body);
     if (data.error) throw new Error(data.error);
     render(data);
   } catch (err) {
-    $('error').textContent = err.message === 'Failed to fetch' ? 'Could not reach n8n at ' + N8N_URL + '. Is it running?' : err.message;
+    $('error').textContent = err.message;
     $('error').classList.remove('hidden');
   } finally {
     $('submit').disabled = false; $('submit').textContent = 'Calculate and explain';
   }
 });
+
+// ---------- Check for rule updates ----------
+// n8n finds the latest regulation and drafts the change; the user decides here whether to use it.
+const RULE_LABELS = {
+  'incomeTax.taxFreeSum': 'Tax-free sum',
+  'incomeTax.childSupplements.0': 'Tax-free sum supplement, 1 child',
+  'incomeTax.childSupplements.1': 'Tax-free sum supplement, 2 children',
+  'incomeTax.childSupplements.2': 'Tax-free sum supplement, 3 children',
+  'incomeTax.childSupplements.3': 'Tax-free sum supplement, 4 children',
+  'incomeTax.childSupplementExtra': 'Supplement per child beyond 4',
+  'social.rateLow': 'Social contribution rate up to the first ceiling',
+  'social.ceiling1': 'Social contributions: first ceiling',
+  'social.rateHigh': 'Social contribution rate between the ceilings',
+  'social.ceiling2': 'Social contributions: second ceiling',
+  'social.main.minIncome': 'Main occupation: minimum income',
+  'social.main.minQuarter': 'Main occupation: minimum per quarter',
+  'social.starter.maxIncome': 'Starter: income limit for the reduction',
+  'social.starter.firstQuarter': 'Starter: first quarter',
+  'social.starter.otherQuarters': 'Starter: other quarters',
+  'social.sideJob.threshold': 'Side job: contribution threshold',
+  'social.student.threshold': 'Student: exemption threshold',
+  'social.student.upper': 'Student: upper limit',
+  'vat.exemptionThreshold': 'VAT exemption threshold',
+  'vat.tolerance': 'VAT tolerance above the threshold'
+};
+const ruleValue = (key, v) => /\.rate|tolerance$/.test(key)
+  ? new Intl.NumberFormat('nl-BE', { style: 'percent', maximumFractionDigits: 2 }).format(v)
+  : eur(v);
+
+// Fills the dialog. actions: [{ label, primary, onClick }]
+function showRules(title, html, actions = [{ label: 'Close', primary: true, onClick: () => $('rulesDialog').close() }]) {
+  $('rulesTitle').textContent = title;
+  $('rulesBody').innerHTML = html;
+  $('rulesActions').replaceChildren(...actions.map((a) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn' + (a.primary ? ' primary' : ''); b.textContent = a.label;
+    b.addEventListener('click', a.onClick);
+    return b;
+  }));
+  if (!$('rulesDialog').open) $('rulesDialog').showModal();
+  $('rulesActions').lastElementChild?.focus();
+}
+
+async function checkRules() {
+  $('checkRules').disabled = true;
+  showRules('Checking the latest regulation…', '<p class="notes">Comparing the latest published regulation with the rules the calculator uses. This takes a few seconds.</p>', []);
+  try {
+    const d = await callN8n('tax-rule-check');
+    $('version').textContent = `Rules version ${d.currentVersion}`;
+    if (d.error) throw new Error(`The check did not finish (${d.error}). Try again.`);
+    if (!d.found) {
+      showRules('No new regulation', `<p>The rules you use (version ${esc(d.currentVersion)}) already match the latest regulation:</p>
+        <p><strong>${esc(d.source.title)}</strong></p>`);
+      return;
+    }
+    const rows = d.changes.map((c) => `<tr>
+      <td>${esc(RULE_LABELS[c.key] || c.key)}</td>
+      <td class="num">${ruleValue(c.key, c.oldValue)} → <strong>${ruleValue(c.key, c.newValue)}</strong></td></tr>`).join('');
+    showRules('New regulation found', `
+      <p><strong>${esc(d.source.title)}</strong><br><a href="${esc(d.source.url)}" target="_blank" rel="noopener">Open the source</a></p>
+      <blockquote>${esc(d.source.text)}</blockquote>
+      <table><tbody><tr><td><strong>What changes</strong></td><td class="num"><strong>Now → new</strong></td></tr>${rows}</tbody></table>
+      <p class="ask">Do you want to use this regulation as the source of information?</p>
+      <p class="notes" style="margin:0">Yes updates the rules from version ${esc(d.currentVersion)} to ${esc(d.newVersion)}, and every estimate uses them from the next calculation. No keeps version ${esc(d.currentVersion)}.</p>`,
+      [{ label: 'No', onClick: () => $('rulesDialog').close() },
+       { label: 'Yes, use it', primary: true, onClick: () => applyRules(d.proposalId) }]);
+  } catch (err) {
+    showRules('Could not check right now', `<p class="error">${esc(err.message)}</p>`);
+  } finally {
+    $('checkRules').disabled = false;
+  }
+}
+
+async function applyRules(proposalId) {
+  $('rulesActions').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  try {
+    const r = await callN8n('tax-rule-apply', { proposalId });
+    if (!r.ok) throw new Error(r.error);
+    $('version').textContent = `Rules version ${r.rulesVersion}`;
+    const shown = !$('result').classList.contains('hidden');
+    showRules('Regulation applied', `<p>Rules version <strong>${esc(r.rulesVersion)}</strong> is now in use.</p>
+      <p class="notes">${shown ? 'Your estimate is being recalculated with the new rules.' : 'Your next calculation uses the new rules.'}</p>`);
+    if (shown) $('form').requestSubmit();
+  } catch (err) {
+    showRules('The regulation was not applied', `<p class="error">${esc(err.message)}</p>`);
+  }
+}
+
+$('checkRules').addEventListener('click', checkRules);
 
 function render(d) {
   $('version').textContent = `Rules version ${d.rulesVersion}`;

@@ -21,6 +21,10 @@ Dashboard shows the result and the explanation
 
 n8n workflow "Tax rule watch" (separate)
    change found → Claude drafts the update → accountant approves → tax-rules.json updated
+
+n8n workflow "Tax rule check (dashboard)"
+   "Check for rule updates" button → same draft and checks → the dashboard shows the regulation
+   and asks "use it?" → Yes: tax-rules.json updated, No: nothing changes
 ```
 
 Claude never calculates. It only explains numbers the Code node produced.
@@ -32,11 +36,11 @@ Claude never calculates. It only explains numbers the Code node produced.
 | `README.md` | This overview, the dashboard contract and setup |
 | `tax-rules-2026.md` | Every 2026 value with its source, and the `tax-rules.json` to load |
 | `n8n-calculate-and-explain.md` | Main workflow, node by node, with the code and the prompt |
-| `n8n-rule-watch.md` | Rule update workflow, demo version and real weekly version |
+| `n8n-rule-watch.md` | Rule update workflow, demo version and real weekly version, and the dashboard button |
 | `demo-script.md` | What to click and say in the pitch, with expected numbers |
 | `tax-rules.json` | Starting rules file (version `2026.0`); the live copy is on the server, see below |
-| `workflows/*.json` | Both workflows as deployed on the server (generated from the `n8n-*.md` files by `tools/build-server.js`) |
-| `dashboard/index.html` | The dashboard; open it in a browser, the webhook URL is the `N8N_URL` line |
+| `workflows/*.json` | The three workflows as deployed on the server (generated from the `n8n-*.md` files by `tools/build-server.js`) |
+| `dashboard/index.html` | The dashboard; open it in a browser, the n8n URL is the `N8N_URL` line |
 | `reset-rules.ps1` | Resets the server's rules file to version `2026.0` before a rehearsal |
 | `tools/` | `build-server.js` generates the workflows; `deploy-server.js` uploads them (`deploy`) or only resets the rules (`reset`) |
 | `.env` | `N8N_API_KEY` for the server. Keep it private; revoke the key after the pitch |
@@ -45,6 +49,7 @@ Claude never calculates. It only explains numbers the Code node produced.
 
 - n8n runs on the server computer, reached at `https://never-pug-motivate.ngrok-free.dev`. The live rules file is `C:\Users\USER\.n8n-files\tax-rules.json` there.
 - Claude is called with an HTTP Request node and the server's "Anthropic – DRP" credential, through the `anthropicBaseUrl` in the "DRP settings" data table, like the DRP workflows. Model: `claude-sonnet-5-5`.
+- The dashboard's **Check for rule updates** button calls "Tax rule check (dashboard)" (`tax-rule-check`, then `tax-rule-apply` on Yes). Deploying activates it. Anyone who can open the dashboard can approve a rule change this way; the email approval below is the accountant-only path.
 - The accountant approval is an email sent through Resend ("Resend – DRP", sender `mailFrom` from "DRP settings"), with Approve / Reject links that resume a Wait node. This replaces the Gmail node in `n8n-rule-watch.md`, because the server has no Gmail credential.
 - To change a workflow: edit the `n8n-*.md` file, then run `node tools/build-server.js . PLACEHOLDER <approver email>` and `node tools/deploy-server.js . .env https://never-pug-motivate.ngrok-free.dev deploy`. Deploying also resets the rules to `2026.0`.
 
@@ -58,7 +63,7 @@ Not covered (said in the guidance): a partner's income and joint taxation, the e
 
 ## Dashboard contract
 
-The dashboard is plain HTML, CSS and JS. It sends one POST request and renders one JSON response.
+The dashboard is plain HTML, CSS and JS. For an estimate it sends one POST request and renders one JSON response. The **Check for rule updates** button uses two more webhooks, `tax-rule-check` and `tax-rule-apply`, described at the end of `n8n-rule-watch.md`.
 
 **Request** `POST {N8N_URL}/webhook/tax-sim`
 

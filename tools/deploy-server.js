@@ -1,6 +1,6 @@
 // Deploys the demo to a remote n8n through its public API.
 // usage: node tools/deploy-server.js <projectDir> <envFile with N8N_API_KEY> <n8nBaseUrl> discover|deploy|reset
-//   deploy: writes tax-rules.json (2026.0) on the server, uploads both workflows, activates the main one
+//   deploy: writes tax-rules.json (2026.0) on the server, uploads the three workflows, activates the main one and the dashboard rule check
 //   reset:  only writes tax-rules.json (2026.0) on the server, for a rehearsal
 const fs = require('fs');
 const path = require('path');
@@ -93,7 +93,7 @@ async function deploy() {
   const rulesPath = s.path;
   if (mode === 'reset') { console.log(`Rules reset to version ${JSON.parse(rulesText).version} at ${rulesPath}`); return; }
 
-  // 2. the two workflows, with server path and server credentials
+  // 2. the workflows, with server path and server credentials
   const patch = (wf) => {
     for (const n of wf.nodes) {
       if (n.type === 'n8n-nodes-base.readWriteFile') { if (n.parameters.fileSelector) n.parameters.fileSelector = rulesPath; if (n.parameters.fileName) n.parameters.fileName = rulesPath; }
@@ -103,10 +103,13 @@ async function deploy() {
   existing = await allWorkflows();
   const main = patch(JSON.parse(fs.readFileSync(path.join(dir, 'workflows/tax-simulate-and-explain.json'), 'utf8')));
   const watch = patch(JSON.parse(fs.readFileSync(path.join(dir, 'workflows/tax-rule-watch.json'), 'utf8')));
+  const check = patch(JSON.parse(fs.readFileSync(path.join(dir, 'workflows/tax-rule-check.json'), 'utf8')));
   const m = await upsert(existing, main);
   const w = await upsert(existing, watch);
+  const c = await upsert(existing, check);
   await api('POST', `/workflows/${m.id}/activate`);
-  console.log(`Deployed: "${m.name}" ${m.id} (active), "${w.name}" ${w.id}; rules at ${rulesPath}`);
+  await api('POST', `/workflows/${c.id}/activate`);
+  console.log(`Deployed: "${m.name}" ${m.id} (active), "${w.name}" ${w.id}, "${c.name}" ${c.id} (active); rules at ${rulesPath}`);
 }
 
 (mode === 'deploy' || mode === 'reset' ? deploy() : discover()).catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

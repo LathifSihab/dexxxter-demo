@@ -11,7 +11,7 @@ const mainMd = md('n8n-calculate-and-explain.md');
 const watchMd = md('n8n-rule-watch.md');
 const [calcCode, checkCodeDoc] = fence(mainMd, 'javascript');
 const [mainSystem] = fence(mainMd, 'text');
-const [sourceCode, validateCodeDoc, newRulesCode] = fence(watchMd, 'javascript');
+const [sourceCode, validateCodeDoc, newRulesCode, rememberCode, checkProposalCode, appliedCode] = fence(watchMd, 'javascript');
 const [watchSystem] = fence(watchMd, 'text');
 
 // The docs read Claude's answer from `text` (LLM Chain). Over HTTP it is in content[].text.
@@ -37,8 +37,15 @@ const link = (pairs, extra = {}) => {
   }
   return { ...c, ...extra };
 };
-const readRules = (pos) => node('Read rules', 'n8n-nodes-base.readWriteFile', 1.1, pos, { operation: 'read', fileSelector: rulesPath, options: {} });
-const extractRules = (pos) => node('Extract rules', 'n8n-nodes-base.extractFromFile', 1.1, pos, { operation: 'fromJson', binaryPropertyName: 'data', destinationKey: 'data', options: {} });
+const readRules = (pos, name = 'Read rules') => node(name, 'n8n-nodes-base.readWriteFile', 1.1, pos, { operation: 'read', fileSelector: rulesPath, options: {} });
+const extractRules = (pos, name = 'Extract rules') => node(name, 'n8n-nodes-base.extractFromFile', 1.1, pos, { operation: 'fromJson', binaryPropertyName: 'data', destinationKey: 'data', options: {} });
+const webhook = (name, pos, webhookPath, webhookId) => node(name, 'n8n-nodes-base.webhook', 2.1, pos,
+  { httpMethod: 'POST', path: webhookPath, responseMode: 'responseNode', options: { allowedOrigins: '*' } }, { webhookId });
+const respond = (name, pos) => node(name, 'n8n-nodes-base.respondToWebhook', 1.5, pos, { respondWith: 'json', responseBody: '={{ $json }}', options: {} });
+const toJsonFile = (pos) => node('To JSON file', 'n8n-nodes-base.convertToFile', 1.1, pos,
+  { operation: 'toJson', mode: 'each', options: { format: true, fileName: 'tax-rules.json' } });
+const saveRules = (pos) => node('Save rules', 'n8n-nodes-base.readWriteFile', 1.1, pos,
+  { operation: 'write', fileName: rulesPath, dataPropertyName: 'data', options: {} });
 const ifNode = (name, pos, leftValue, operator, rightValue) => node(name, 'n8n-nodes-base.if', 2.2, pos, {
   conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'loose', version: 2 },
     conditions: [{ id: uuid(), leftValue, rightValue, operator }], combinator: 'and' },
@@ -79,9 +86,7 @@ ${request(0.2, mainSystem, 'user')}`;
 const main = {
   name: 'Tax simulate and explain',
   nodes: [
-    node('Webhook', 'n8n-nodes-base.webhook', 2.1, [0, 0],
-      { httpMethod: 'POST', path: 'tax-sim', responseMode: 'responseNode', options: { allowedOrigins: '*' } },
-      { webhookId: '7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6071' }),
+    webhook('Webhook', [0, 0], 'tax-sim', '7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6071'),
     readRules([220, 0]),
     extractRules([440, 0]),
     code('Calculate', [660, 0], calcCode),
@@ -91,7 +96,7 @@ const main = {
     // onError: a Claude failure must not hide the numbers (demo-script fallback)
     claudeCall('Explain', [1540, -100], { onError: 'continueRegularOutput', retryOnFail: true, maxTries: 2 }),
     code('Check numbers', [1760, -100], checkCode),
-    node('Respond', 'n8n-nodes-base.respondToWebhook', 1.5, [1980, 0], { respondWith: 'json', responseBody: '={{ $json }}', options: {} }),
+    respond('Respond', [1980, 0]),
   ],
   connections: link([['Webhook', 'Read rules'], ['Read rules', 'Extract rules'], ['Extract rules', 'Calculate'], ['Calculate', 'Valid input?'],
     ['Valid input?', 'Load settings', 0], ['Load settings', 'Build Claude request'], ['Valid input?', 'Respond', 1],
@@ -149,10 +154,8 @@ const watch = {
     }, { webhookId: '7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6072' }),
     ifNode('Approved?', [2640, -100], '={{ $json.query.approve }}', { type: 'string', operation: 'equals' }, '1'),
     code('New rules only', [2860, -200], newRulesCode),
-    node('To JSON file', 'n8n-nodes-base.convertToFile', 1.1, [3080, -200],
-      { operation: 'toJson', mode: 'each', options: { format: true, fileName: 'tax-rules.json' } }),
-    node('Save rules', 'n8n-nodes-base.readWriteFile', 1.1, [3300, -200],
-      { operation: 'write', fileName: rulesPath, dataPropertyName: 'data', options: {} }),
+    toJsonFile([3080, -200]),
+    saveRules([3300, -200]),
   ],
   connections: link([['Simulate rule change', 'Source text'], ['Source text', 'Read rules'], ['Read rules', 'Extract rules'],
     ['Extract rules', 'Load settings'], ['Load settings', 'Build Claude request'], ['Build Claude request', 'Draft the change'], ['Draft the change', 'Validate proposal'],
@@ -162,9 +165,47 @@ const watch = {
   settings: { executionOrder: 'v1' },
 };
 
+// ---------- Tax rule check (dashboard button) ----------
+// Same steps 2-6 as the watch; the dashboard asks the question instead of the email. See n8n-rule-watch.md.
+const check = {
+  name: 'Tax rule check (dashboard)',
+  nodes: [
+    webhook('Check request', [0, 0], 'tax-rule-check', '7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6073'),
+    code('Source text', [220, 0], sourceCode),
+    readRules([440, 0]),
+    extractRules([660, 0]),
+    loadSettings([880, 200]),
+    code('Build Claude request', [880, 0], buildDraft),
+    // onError: a Claude failure becomes an error message on the screen, not a hanging request
+    claudeCall('Draft the change', [1100, 0], { onError: 'continueRegularOutput', retryOnFail: true, maxTries: 2 }),
+    code('Validate proposal', [1320, 0], validateCode),
+    code('Remember proposal', [1540, 0], rememberCode),
+    respond('Respond with proposal', [1760, 0]),
+
+    webhook('Apply request', [0, 400], 'tax-rule-apply', '7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6074'),
+    readRules([220, 400], 'Read current rules'),
+    extractRules([440, 400], 'Extract current rules'),
+    code('Check proposal', [660, 400], checkProposalCode),
+    ifNode('Safe to apply?', [880, 400], '={{ $json.ok }}', { type: 'boolean', operation: 'true', singleValue: true }, ''),
+    code('Rules to save', [1100, 300], "return [{ json: $('Check proposal').first().json.newRules }];"),
+    toJsonFile([1320, 300]),
+    saveRules([1540, 300]),
+    code('Applied', [1760, 300], appliedCode),
+    respond('Respond with result', [1980, 400]),
+  ],
+  connections: link([['Check request', 'Source text'], ['Source text', 'Read rules'], ['Read rules', 'Extract rules'],
+    ['Extract rules', 'Load settings'], ['Load settings', 'Build Claude request'], ['Build Claude request', 'Draft the change'],
+    ['Draft the change', 'Validate proposal'], ['Validate proposal', 'Remember proposal'], ['Remember proposal', 'Respond with proposal'],
+    ['Apply request', 'Read current rules'], ['Read current rules', 'Extract current rules'], ['Extract current rules', 'Check proposal'],
+    ['Check proposal', 'Safe to apply?'], ['Safe to apply?', 'Rules to save', 0], ['Safe to apply?', 'Respond with result', 1],
+    ['Rules to save', 'To JSON file'], ['To JSON file', 'Save rules'], ['Save rules', 'Applied'], ['Applied', 'Respond with result']]),
+  settings: { executionOrder: 'v1' },
+};
+
 const out = path.join(dir, 'workflows');
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(path.join(out, 'tax-simulate-and-explain.json'), JSON.stringify(main, null, 2));
 fs.writeFileSync(path.join(out, 'tax-rule-watch.json'), JSON.stringify(watch, null, 2));
-for (const [k, v] of Object.entries({ checkCode, validateCode, buildExplain, buildDraft, buildEmail })) new Function('$', '$input', '$json', '$execution', v);
+fs.writeFileSync(path.join(out, 'tax-rule-check.json'), JSON.stringify(check, null, 2));
+for (const [k, v] of Object.entries({ checkCode, validateCode, buildExplain, buildDraft, buildEmail, rememberCode, checkProposalCode, appliedCode })) new Function('$', '$input', '$json', '$execution', v);
 console.log('built; all Code nodes parse');

@@ -1,0 +1,567 @@
+{
+  "name": "Tax rule check (dashboard)",
+  "nodes": [
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000030",
+      "name": "Check request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tax-rule-check",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6073"
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000031",
+      "name": "Source text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Demo stand-in for a page the real watch would download.\n// Paraphrased from Forum for the Future's summary of the law of 15 July 2026.\nreturn [{ json: {\n  title: 'Law of 15 July 2026 reforming personal income tax (Belgian Official Gazette, 29 July 2026)',\n  url: 'https://blog.forumforthefuture.be/nl/article/personenbelasting-hervormd-wat-moet-u-hierover-weten/32238',\n  text: 'De wet van 15 juli 2026 houdende hervorming van de personenbelasting werd op 29 juli 2026 bekendgemaakt in het Belgisch Staatsblad. Voor inkomstenjaar 2026 wordt de belastingvrije som verhoogd van 11.180 EUR naar 11.550 EUR.'\n} }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000032",
+      "name": "Read rules",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "PLACEHOLDER_RULES_PATH",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000033",
+      "name": "Extract rules",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "data",
+        "destinationKey": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000034",
+      "name": "Load settings",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "v3tY8gOXW96h25Rb",
+          "mode": "list",
+          "cachedResultName": "DRP settings"
+        },
+        "limit": 1
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000035",
+      "name": "Build Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Same prompt as n8n-rule-watch.md, step 5\nconst loaded = $('Extract rules').first().json;\nconst src = $('Source text').first().json;\nconst user = 'Rules file (JSON):\\n' + JSON.stringify(loaded.data ?? loaded) + '\\n\\nSource: ' + src.title + '\\nText:\\n' + src.text;\nreturn [{ json: { request: {\n  model: \"claude-sonnet-5-5\",\n  max_tokens: 1024,\n  temperature: 0,\n  system: \"You compare a Belgian tax source text with the current rules file of a tax calculator.\\nReturn ONLY JSON in this shape, no other text:\\n{\\\"changes\\\":[{\\\"key\\\":\\\"<path>\\\",\\\"newValue\\\":<number>,\\\"quote\\\":\\\"<exact words from the source that state the new value>\\\"}]}\\n\\nRules:\\n- Only report values that the source text clearly states as new for the same income year as the rules file.\\n- Allowed keys: incomeTax.taxFreeSum, incomeTax.childSupplements.0 to incomeTax.childSupplements.3 (supplement for 1 to 4 dependent children), incomeTax.childSupplementExtra (per child beyond 4), social.rateLow, social.ceiling1, social.rateHigh, social.ceiling2, social.main.minIncome, social.main.minQuarter, social.starter.maxIncome, social.starter.firstQuarter, social.starter.otherQuarters, social.sideJob.threshold, social.student.threshold, social.student.upper, vat.exemptionThreshold, vat.tolerance.\\n- Rates are decimals (20.5% = 0.205). Amounts are plain numbers (11.550 EUR = 11550).\\n- The quote must be copied word for word from the source.\\n- If nothing changes, return {\\\"changes\\\":[]}.\",\n  messages: [{ role: 'user', content: user }]\n} } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000036",
+      "name": "Draft the change",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($('Load settings').first().json.anthropicBaseUrl || 'https://api.anthropic.com/v1').replace(/\\/+$/, '') }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "qT8hazYGXLeUSEb8",
+          "name": "Anthropic – DRP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000037",
+      "name": "Validate proposal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Validate proposal\" (Mode: Run Once for All Items)\nconst raw = ($input.first().json.content || []).map((c) => c.text || '').join('') || '';\nconst loaded = $('Extract rules').first().json;\nconst rules = loaded.data ?? loaded;\nconst source = $('Source text').first().json;\n\n// Only these values may change through the watch. A new income year gets a new file once a year.\nconst ALLOWED = [\n  'incomeTax.taxFreeSum',\n  'incomeTax.childSupplements.0', 'incomeTax.childSupplements.1', 'incomeTax.childSupplements.2', 'incomeTax.childSupplements.3', 'incomeTax.childSupplementExtra',\n  'social.rateLow', 'social.ceiling1', 'social.rateHigh', 'social.ceiling2',\n  'social.main.minIncome', 'social.main.minQuarter',\n  'social.starter.maxIncome', 'social.starter.firstQuarter', 'social.starter.otherQuarters',\n  'social.sideJob.threshold', 'social.student.threshold', 'social.student.upper',\n  'vat.exemptionThreshold', 'vat.tolerance'\n];\n\n// Claude sometimes writes a sentence before the JSON; parse only the object itself.\nlet proposal;\ntry { proposal = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }\ncatch (e) { return [{ json: { changes: [], error: 'Claude did not return valid JSON', raw } }]; }\n\nconst get = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);\nconst setPath = (o, p, v) => { const ks = p.split('.'); let a = o; ks.slice(0, -1).forEach((k) => { a = a[k]; }); a[ks.at(-1)] = v; };\nconst digits = (s) => String(s).replace(/[^\\d]/g, '');\nconst quoted = (c) => [c.newValue, c.newValue * 100].some((v) => digits(c.quote).includes(digits(Number(v.toFixed(2)))));\n\nconst changes = [], rejected = [];\nfor (const c of proposal.changes || []) {\n  const reason = !ALLOWED.includes(c.key) ? 'key not allowed'\n    : typeof c.newValue !== 'number' ? 'value is not a number'\n    : c.newValue === get(rules, c.key) ? 'no change'\n    : !quoted(c) ? 'new value not found in the quote'\n    : null;\n  if (reason) rejected.push({ ...c, reason });\n  else changes.push({ key: c.key, oldValue: get(rules, c.key), newValue: c.newValue, quote: c.quote });\n}\n\nconst newRules = JSON.parse(JSON.stringify(rules));\nchanges.forEach((c) => setPath(newRules, c.key, c.newValue));\nconst today = new Date().toISOString().slice(0, 10);\nnewRules.version = `${rules.incomeYear}.${(rules.changelog || []).length + 1}`;\nnewRules.changelog = [...(rules.changelog || []), { date: today, source: source.url, changes }];\n\nconst approvalText = changes.length\n  ? `Tax rule change found in: ${source.title}\\n\\n` +\n    changes.map((c) => `- ${c.key}: ${c.oldValue} → ${c.newValue}\\n  \"${c.quote}\"`).join('\\n') +\n    `\\n\\nSource: ${source.url}\\nApprove to publish rules version ${newRules.version}.`\n  : '';\n\nreturn [{ json: { changes, rejected, approvalText, newRules } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000038",
+      "name": "Remember proposal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Remember proposal\": keeps the proposal on the server and answers the dashboard\nconst p = $('Validate proposal').first().json;\nconst loaded = $('Extract rules').first().json;\nconst rules = loaded.data ?? loaded;\nconst source = $('Source text').first().json;\nconst store = $getWorkflowStaticData('global');\nconst id = p.changes.length ? Date.now().toString(36) + Math.random().toString(36).slice(2, 8) : null;\nstore.pending = id ? { id, baseVersion: rules.version, newRules: p.newRules } : null;\nreturn [{ json: {\n  found: Boolean(id),\n  error: p.error || null,\n  proposalId: id,\n  currentVersion: rules.version,\n  newVersion: id ? p.newRules.version : rules.version,\n  source: { title: source.title, url: source.url, text: source.text },\n  changes: p.changes\n} }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000039",
+      "name": "Respond with proposal",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000040",
+      "name": "Apply request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tax-rule-apply",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6074"
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000041",
+      "name": "Read current rules",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        400
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "PLACEHOLDER_RULES_PATH",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000042",
+      "name": "Extract current rules",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        400
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "data",
+        "destinationKey": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000043",
+      "name": "Check proposal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Check proposal\": only the proposal this server made, and only on the rules it was made from\nconst body = $('Apply request').first().json.body || {};\nconst loaded = $('Extract current rules').first().json;\nconst current = loaded.data ?? loaded;\nconst pending = $getWorkflowStaticData('global').pending;\nconst error = !pending ? 'There is no update waiting. Check for updates again.'\n  : body.proposalId !== pending.id ? 'This update is out of date. Check for updates again.'\n  : current.version !== pending.baseVersion ? `The rules changed to version ${current.version} in the meantime. Check for updates again.`\n  : null;\nreturn [{ json: error ? { ok: false, error } : { ok: true, newRules: pending.newRules } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000045",
+      "name": "Safe to apply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0d3c7a10-0000-4000-8000-000000000044",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000046",
+      "name": "Rules to save",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Check proposal').first().json.newRules }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000047",
+      "name": "To JSON file",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "operation": "toJson",
+        "mode": "each",
+        "options": {
+          "format": true,
+          "fileName": "tax-rules.json"
+        }
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000048",
+      "name": "Save rules",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        300
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "PLACEHOLDER_RULES_PATH",
+        "dataPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000049",
+      "name": "Applied",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Applied\": the rules are saved, so forget the proposal\nconst saved = $('Check proposal').first().json.newRules;\n$getWorkflowStaticData('global').pending = null;\nreturn [{ json: { ok: true, rulesVersion: saved.version } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-8000-000000000050",
+      "name": "Respond with result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1980,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Check request": {
+      "main": [
+        [
+          {
+            "node": "Source text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Source text": {
+      "main": [
+        [
+          {
+            "node": "Read rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read rules": {
+      "main": [
+        [
+          {
+            "node": "Extract rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract rules": {
+      "main": [
+        [
+          {
+            "node": "Load settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load settings": {
+      "main": [
+        [
+          {
+            "node": "Build Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude request": {
+      "main": [
+        [
+          {
+            "node": "Draft the change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft the change": {
+      "main": [
+        [
+          {
+            "node": "Validate proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate proposal": {
+      "main": [
+        [
+          {
+            "node": "Remember proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember proposal": {
+      "main": [
+        [
+          {
+            "node": "Respond with proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply request": {
+      "main": [
+        [
+          {
+            "node": "Read current rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read current rules": {
+      "main": [
+        [
+          {
+            "node": "Extract current rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract current rules": {
+      "main": [
+        [
+          {
+            "node": "Check proposal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check proposal": {
+      "main": [
+        [
+          {
+            "node": "Safe to apply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Safe to apply?": {
+      "main": [
+        [
+          {
+            "node": "Rules to save",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond with result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rules to save": {
+      "main": [
+        [
+          {
+            "node": "To JSON file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To JSON file": {
+      "main": [
+        [
+          {
+            "node": "Save rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save rules": {
+      "main": [
+        [
+          {
+            "node": "Applied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Applied": {
+      "main": [
+        [
+          {
+            "node": "Respond with result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
