@@ -1,84 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="nl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tax guidance demo 2026</title>
-<style>
-  :root {
-    --bg: #f5f6f8; --panel: #fff; --ink: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
-    --accent: #1f6feb; --accent-soft: #e8f0fe; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e;
-    --radius: 10px; --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.5; }
-  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; padding: 18px 28px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  header h1 { margin: 0; font-size: 18px; }
-  header .sub { color: var(--muted); font-size: 13px; }
-  header .version { margin-left: auto; font-size: 12px; color: var(--muted); }
-  main { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 20px 28px; max-width: 1280px; margin: 0 auto; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
-  form label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 4px; }
-  form label:first-child { margin-top: 0; }
-  form .hint { font-weight: 400; color: var(--muted); }
-  input, select, textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-  textarea { resize: vertical; min-height: 64px; }
-  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
-  .check input { width: auto; }
-  details.more { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
-  details.more summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
-  details.more label:first-of-type { margin-top: 10px; }
-  form button { margin-top: 16px; width: 100%; padding: 10px; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
-  form button:disabled { opacity: .6; cursor: wait; }
-  .btn { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
-  .btn:hover { border-color: #c4c9d0; }
-  .btn.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
-  .btn:disabled { opacity: .6; cursor: wait; }
-  dialog { width: min(560px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); }
-  dialog::backdrop { background: rgba(27, 31, 36, .45); }
-  dialog h2 { font-size: 17px; }
-  dialog blockquote { margin: 10px 0 14px; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--bg); font-size: 13px; color: var(--muted); }
-  dialog td.num { white-space: normal; }
-  dialog .ask { margin: 16px 0 4px; font-weight: 600; }
-  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  @media (max-width: 600px) { .cards { grid-template-columns: 1fr; } }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
-  .card .label { font-size: 13px; color: var(--muted); }
-  .card .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .card.primary { background: var(--accent-soft); border-color: #c7d8fb; }
-  .right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  h2 { font-size: 15px; margin: 0 0 10px; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 16px; }
-  td .rule { display: block; color: var(--muted); font-size: 12px; }
-  tr.total td { font-weight: 700; }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 860px) { .row2 { grid-template-columns: 1fr; } }
-  .pay li { display: flex; justify-content: space-between; padding: 4px 0; font-variant-numeric: tabular-nums; }
-  .pay li.next { font-weight: 700; color: var(--accent); }
-  .pay li.past { color: var(--muted); text-decoration: line-through; }
-  ul.plain { list-style: none; margin: 0; padding: 0; }
-  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
-  .badge.ok { background: #dafbe1; color: var(--ok); }
-  .badge.warn { background: #fff8c5; color: var(--warn); }
-  .guidance p { margin: 0 0 10px; }
-  .guidance ul { margin: 0 0 10px; padding-left: 20px; }
-  .notes { color: var(--muted); font-size: 13px; }
-  .error { color: var(--bad); }
-  .empty { color: var(--muted); text-align: center; padding: 48px 16px; }
-  .hidden { display: none !important; }
-</style>
+<title>Demo fiscale wegwijzer 2026</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Tax guidance 2026</h1>
-  <span class="sub">Estimate for sole proprietors in Belgium. Demo only, not tax advice.</span>
-  <span class="version" id="version">Rules version: none loaded yet</span>
-  <button type="button" class="btn" id="checkRules">Check for rule updates</button>
+  <h1>Fiscale wegwijzer 2026</h1>
+  <span class="sub">Schatting voor zelfstandigen in eenmanszaak in België. Enkel een demo, geen belastingadvies.</span>
+  <span class="version" id="version">Regelversie: nog niet geladen</span>
+  <button type="button" class="btn" id="checkRules">Controleer op regelwijzigingen</button>
 </header>
 
 <dialog id="rulesDialog" aria-labelledby="rulesTitle">
@@ -89,85 +22,85 @@
 
 <main>
   <form class="panel" id="form">
-    <label for="status">Status</label>
+    <label for="status">Statuut</label>
     <select id="status" name="status">
-      <option value="side_job">Side job (bijberoep)</option>
-      <option value="main">Main occupation (hoofdberoep)</option>
-      <option value="starter">Starter (primostarter, first year)</option>
-      <option value="student">Student-entrepreneur</option>
+      <option value="side_job">Bijberoep</option>
+      <option value="main">Hoofdberoep</option>
+      <option value="starter">Starter (primostarter, eerste jaar)</option>
+      <option value="student">Student-zelfstandige</option>
     </select>
 
-    <label for="turnover">Turnover <span class="hint">EUR excl. VAT</span></label>
+    <label for="turnover">Omzet <span class="hint">EUR excl. btw</span></label>
     <input id="turnover" name="turnover" type="number" min="0" step="0.01" value="10000" required>
 
-    <label for="costs">Business costs <span class="hint">EUR</span></label>
+    <label for="costs">Beroepskosten <span class="hint">EUR</span></label>
     <input id="costs" name="costs" type="number" min="0" step="0.01" value="0">
 
     <div id="salaryRow">
-      <label for="salaryTaxable">Taxable salary <span class="hint">from your last tax assessment</span></label>
+      <label for="salaryTaxable">Belastbaar loon <span class="hint">uit je laatste aanslagbiljet</span></label>
       <input id="salaryTaxable" name="salaryTaxable" type="number" min="0" step="0.01" value="30000">
     </div>
 
-    <label for="municipalRate">Municipal surcharge <span class="hint">%</span></label>
+    <label for="municipalRate">Aanvullende gemeentebelasting <span class="hint">%</span></label>
     <input id="municipalRate" name="municipalRate" type="number" min="0" max="9" step="0.1" value="7">
 
-    <label class="check"><input id="vatExempt" name="vatExempt" type="checkbox"> I use the small business VAT exemption</label>
+    <label class="check"><input id="vatExempt" name="vatExempt" type="checkbox"> Ik gebruik de btw-vrijstellingsregeling voor kleine ondernemingen</label>
 
     <details class="more">
-      <summary>More details (optional)</summary>
-      <label for="fundFeeRate">Social insurance fund fee <span class="hint">% of contributions, usually 3.05 to 4.25</span></label>
-      <input id="fundFeeRate" name="fundFeeRate" type="number" min="0" max="10" step="0.01" placeholder="e.g. 3.95">
+      <summary>Meer details (optioneel)</summary>
+      <label for="fundFeeRate">Beheerskosten sociaal verzekeringsfonds <span class="hint">% van de bijdragen, meestal 3,05 tot 4,25</span></label>
+      <input id="fundFeeRate" name="fundFeeRate" type="number" min="0" max="10" step="0.01" placeholder="bv. 3,95">
 
-      <label for="children">Dependent children <span class="hint">raises your tax-free sum</span></label>
+      <label for="children">Kinderen ten laste <span class="hint">verhoogt je belastingvrije som</span></label>
       <input id="children" name="children" type="number" min="0" max="20" step="1" value="0">
     </details>
 
-    <label for="lang">Language of the explanation</label>
+    <label for="lang">Taal van de uitleg</label>
     <select id="lang" name="lang">
       <option value="nl">Nederlands</option>
       <option value="fr">Français</option>
       <option value="en">English</option>
     </select>
 
-    <label for="question">Your question <span class="hint">optional</span></label>
+    <label for="question">Je vraag <span class="hint">optioneel</span></label>
     <textarea id="question" name="question">Hoeveel moet ik opzij zetten en wanneer betaal ik?</textarea>
 
-    <button type="submit" id="submit">Calculate and explain</button>
+    <button type="submit" id="submit">Bereken en leg uit</button>
     <p class="error hidden" id="error" role="alert"></p>
   </form>
 
   <section class="right" aria-live="polite">
-    <div class="panel empty" id="empty">Enter your figures and press <strong>Calculate and explain</strong>.</div>
+    <div class="panel empty" id="empty">Vul je cijfers in en klik op <strong>Bereken en leg uit</strong>.</div>
 
     <div id="result" class="right hidden">
       <div class="cards">
-        <div class="card primary"><div class="label">Set aside per year</div><div class="value" id="cYear"></div></div>
-        <div class="card"><div class="label">Set aside per month</div><div class="value" id="cMonth"></div></div>
-        <div class="card"><div class="label">Social contributions per quarter</div><div class="value" id="cQuarter"></div></div>
+        <div class="card primary"><div class="label">Opzij te zetten per jaar</div><div class="value" id="cYear"></div></div>
+        <div class="card"><div class="label">Opzij te zetten per maand</div><div class="value" id="cMonth"></div></div>
+        <div class="card"><div class="label">Sociale bijdragen per kwartaal</div><div class="value" id="cQuarter"></div></div>
       </div>
 
       <div class="panel">
-        <h2>Explanation <span class="badge" id="checked"></span></h2>
+        <h2>Uitleg <span class="badge" id="checked"></span></h2>
         <div class="guidance" id="guidance"></div>
       </div>
 
       <div class="row2">
         <div class="panel">
-          <h2>How we got here</h2>
+          <h2>Hoe we tot dit bedrag komen</h2>
           <table><tbody id="steps"></tbody></table>
         </div>
         <div class="right">
           <div class="panel">
-            <h2>Advance payments 2026</h2>
+            <h2>Voorafbetalingen 2026</h2>
             <ul class="plain pay" id="payments"></ul>
           </div>
           <div class="panel hidden" id="vatPanel">
-            <h2>VAT exemption</h2>
-            <p id="vat" style="margin:0"></p>
+            <h2>Btw-vrijstelling</h2>
+            <p class="flush" id="vat"></p>
           </div>
           <div class="panel">
-            <h2>Good to know</h2>
-            <ul class="notes" id="warnings" style="margin:0;padding-left:18px"></ul>
+            <h2>Goed om te weten</h2>
+            <ul class="notes notes-list" id="warnings"></ul>
           </div>
         </div>
       </div>
@@ -175,217 +108,6 @@
   </section>
 </main>
 
-<script>
-// Keep the n8n URL in this one line (ngrok URLs change on restart).
-const N8N_URL = 'https://never-pug-motivate.ngrok-free.dev';
-
-const $ = (id) => document.getElementById(id);
-const eur = (n) => new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(n);
-const pct = (n) => new Intl.NumberFormat('nl-BE', { style: 'percent', maximumFractionDigits: 1 }).format(n);
-const date = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' });
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-// POST to one of the n8n webhooks: tax-sim, tax-rule-check, tax-rule-apply.
-async function callN8n(path, body = {}) {
-  let res;
-  try {
-    res = await fetch(`${N8N_URL}/webhook/${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-      body: JSON.stringify(body)
-    });
-  } catch (err) {
-    throw new Error(`Could not reach n8n at ${N8N_URL}. Is it running?`);
-  }
-  if (!res.ok) throw new Error(`n8n answered ${res.status}. Is the workflow active?`);
-  return res.json();
-}
-
-const WARNINGS = {
-  estimate_only: 'This is an estimate, not advice. A partner\'s income, the extra amount for children under 3, the refundable child tax credit, other deductions, the flat-rate cost option and the entrepreneur deduction (from 2027) are not included.',
-  fund_fee_missing: 'Your social insurance fund\'s management fee is not included. Add it under "More details" for a closer figure.',
-  children_full_supplement: 'Assumes you get the full child supplement. It is split in co-parenting, and with joint taxation it goes to the partner with the higher income.',
-  starter_conditions: 'Assumes you meet the primostarter conditions and requested the reduction.',
-  student_conditions: 'Assumes you meet the student-entrepreneur conditions and requested the exemption.'
-};
-
-// Minimal, safe markdown: escape first, then **bold**, bullet lists and paragraphs.
-function renderMarkdown(md) {
-  const lines = esc(md).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').split('\n');
-  let html = '', inList = false;
-  for (const raw of lines) {
-    const line = raw.trim();
-    const item = line.match(/^[-*•]\s+(.*)/);
-    if (item) { if (!inList) { html += '<ul>'; inList = true; } html += `<li>${item[1]}</li>`; continue; }
-    if (inList) { html += '</ul>'; inList = false; }
-    if (line.replace(/^#+\s*/, '')) html += `<p>${line.replace(/^#+\s*/, '')}</p>`;
-  }
-  return html + (inList ? '</ul>' : '');
-}
-
-function toggleSalary() { $('salaryRow').classList.toggle('hidden', $('status').value !== 'side_job'); }
-$('status').addEventListener('change', toggleSalary);
-toggleSalary();
-
-$('form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  $('error').classList.add('hidden');
-  $('submit').disabled = true; $('submit').textContent = 'Calculating…';
-  const body = {
-    status: $('status').value,
-    turnover: Number($('turnover').value),
-    costs: Number($('costs').value) || 0,
-    salaryTaxable: Number($('salaryTaxable').value) || 0,
-    municipalRate: Number($('municipalRate').value) / 100,
-    vatExempt: $('vatExempt').checked,
-    fundFeeRate: (Number($('fundFeeRate').value) || 0) / 100,
-    children: Math.max(0, Math.floor(Number($('children').value) || 0)),
-    question: $('question').value.trim(),
-    lang: $('lang').value
-  };
-  try {
-    const data = await callN8n('tax-sim', body);
-    if (data.error) throw new Error(data.error);
-    render(data);
-  } catch (err) {
-    $('error').textContent = err.message;
-    $('error').classList.remove('hidden');
-  } finally {
-    $('submit').disabled = false; $('submit').textContent = 'Calculate and explain';
-  }
-});
-
-// ---------- Check for rule updates ----------
-// n8n finds the latest regulation and drafts the change; the user decides here whether to use it.
-const RULE_LABELS = {
-  'incomeTax.taxFreeSum': 'Tax-free sum',
-  'incomeTax.childSupplements.0': 'Tax-free sum supplement, 1 child',
-  'incomeTax.childSupplements.1': 'Tax-free sum supplement, 2 children',
-  'incomeTax.childSupplements.2': 'Tax-free sum supplement, 3 children',
-  'incomeTax.childSupplements.3': 'Tax-free sum supplement, 4 children',
-  'incomeTax.childSupplementExtra': 'Supplement per child beyond 4',
-  'social.rateLow': 'Social contribution rate up to the first ceiling',
-  'social.ceiling1': 'Social contributions: first ceiling',
-  'social.rateHigh': 'Social contribution rate between the ceilings',
-  'social.ceiling2': 'Social contributions: second ceiling',
-  'social.main.minIncome': 'Main occupation: minimum income',
-  'social.main.minQuarter': 'Main occupation: minimum per quarter',
-  'social.starter.maxIncome': 'Starter: income limit for the reduction',
-  'social.starter.firstQuarter': 'Starter: first quarter',
-  'social.starter.otherQuarters': 'Starter: other quarters',
-  'social.sideJob.threshold': 'Side job: contribution threshold',
-  'social.student.threshold': 'Student: exemption threshold',
-  'social.student.upper': 'Student: upper limit',
-  'vat.exemptionThreshold': 'VAT exemption threshold',
-  'vat.tolerance': 'VAT tolerance above the threshold'
-};
-const ruleValue = (key, v) => /\.rate|tolerance$/.test(key)
-  ? new Intl.NumberFormat('nl-BE', { style: 'percent', maximumFractionDigits: 2 }).format(v)
-  : eur(v);
-
-// Fills the dialog. actions: [{ label, primary, onClick }]
-function showRules(title, html, actions = [{ label: 'Close', primary: true, onClick: () => $('rulesDialog').close() }]) {
-  $('rulesTitle').textContent = title;
-  $('rulesBody').innerHTML = html;
-  $('rulesActions').replaceChildren(...actions.map((a) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.className = 'btn' + (a.primary ? ' primary' : ''); b.textContent = a.label;
-    b.addEventListener('click', a.onClick);
-    return b;
-  }));
-  if (!$('rulesDialog').open) $('rulesDialog').showModal();
-  $('rulesActions').lastElementChild?.focus();
-}
-
-async function checkRules() {
-  $('checkRules').disabled = true;
-  showRules('Checking the latest regulation…', '<p class="notes">Comparing the latest published regulation with the rules the calculator uses. This takes a few seconds.</p>', []);
-  try {
-    const d = await callN8n('tax-rule-check');
-    $('version').textContent = `Rules version ${d.currentVersion}`;
-    if (d.error) throw new Error(`The check did not finish (${d.error}). Try again.`);
-    if (!d.found) {
-      showRules('No new regulation', `<p>The rules you use (version ${esc(d.currentVersion)}) already match the latest regulation:</p>
-        <p><strong>${esc(d.source.title)}</strong></p>`);
-      return;
-    }
-    const rows = d.changes.map((c) => `<tr>
-      <td>${esc(RULE_LABELS[c.key] || c.key)}</td>
-      <td class="num">${ruleValue(c.key, c.oldValue)} → <strong>${ruleValue(c.key, c.newValue)}</strong></td></tr>`).join('');
-    showRules('New regulation found', `
-      <p><strong>${esc(d.source.title)}</strong><br><a href="${esc(d.source.url)}" target="_blank" rel="noopener">Open the source</a></p>
-      <blockquote>${esc(d.source.text)}</blockquote>
-      <table><tbody><tr><td><strong>What changes</strong></td><td class="num"><strong>Now → new</strong></td></tr>${rows}</tbody></table>
-      <p class="ask">Do you want to use this regulation as the source of information?</p>
-      <p class="notes" style="margin:0">Yes updates the rules from version ${esc(d.currentVersion)} to ${esc(d.newVersion)}, and every estimate uses them from the next calculation. No keeps version ${esc(d.currentVersion)}.</p>`,
-      [{ label: 'No', onClick: () => $('rulesDialog').close() },
-       { label: 'Yes, use it', primary: true, onClick: () => applyRules(d.proposalId) }]);
-  } catch (err) {
-    showRules('Could not check right now', `<p class="error">${esc(err.message)}</p>`);
-  } finally {
-    $('checkRules').disabled = false;
-  }
-}
-
-async function applyRules(proposalId) {
-  $('rulesActions').querySelectorAll('button').forEach((b) => { b.disabled = true; });
-  try {
-    const r = await callN8n('tax-rule-apply', { proposalId });
-    if (!r.ok) throw new Error(r.error);
-    $('version').textContent = `Rules version ${r.rulesVersion}`;
-    const shown = !$('result').classList.contains('hidden');
-    showRules('Regulation applied', `<p>Rules version <strong>${esc(r.rulesVersion)}</strong> is now in use.</p>
-      <p class="notes">${shown ? 'Your estimate is being recalculated with the new rules.' : 'Your next calculation uses the new rules.'}</p>`);
-    if (shown) $('form').requestSubmit();
-  } catch (err) {
-    showRules('The regulation was not applied', `<p class="error">${esc(err.message)}</p>`);
-  }
-}
-
-$('checkRules').addEventListener('click', checkRules);
-
-function render(d) {
-  $('version').textContent = `Rules version ${d.rulesVersion}`;
-  $('cYear').textContent = eur(d.result.setAsideYear);
-  $('cMonth').textContent = eur(d.result.setAsideMonth);
-  $('cQuarter').textContent = eur(d.result.socialQuarter);
-
-  if (d.guidance) {
-    $('guidance').innerHTML = renderMarkdown(d.guidance);
-    $('checked').className = 'badge ' + (d.guidanceChecked ? 'ok' : 'warn');
-    $('checked').textContent = d.guidanceChecked ? 'numbers checked' : 'replaced by plain steps';
-  } else {
-    $('guidance').innerHTML = '<p class="notes">The explanation is not available right now. The numbers and steps below are complete.</p>';
-    $('checked').className = 'badge hidden';
-  }
-
-  const last = d.steps.length - 1;
-  $('steps').innerHTML = d.steps.map((s, i) => `
-    <tr class="${i === last ? 'total' : ''}">
-      <td>${esc(s.label)}${s.rule ? `<span class="rule">${esc(s.rule)}</span>` : ''}</td>
-      <td class="num">${eur(s.value)}</td>
-    </tr>`).join('');
-
-  const today = new Date().toISOString().slice(0, 10);
-  const next = d.advancePayments.find((p) => p.deadline >= today);
-  $('payments').innerHTML = d.advancePayments.map((p) => `
-    <li class="${p === next ? 'next' : p.deadline < today ? 'past' : ''}">
-      <span>${esc(p.label)} · ${date(p.deadline)}</span><span>bonus ${pct(p.bonus)}</span>
-    </li>`).join('');
-
-  const vatText = {
-    below: (v) => `You are under the EUR 25,000 threshold, with ${eur(v.headroom)} of room left.`,
-    tolerance: (v) => `You are ${eur(v.over)} over the threshold, within the 10% tolerance: you stay exempt until year end, then you charge VAT.`,
-    over: (v) => `You are ${eur(v.over)} over the threshold, beyond the 10% tolerance: you must charge VAT during the year.`
-  }[d.vat.status];
-  $('vatPanel').classList.toggle('hidden', !vatText);
-  if (vatText) $('vat').textContent = vatText(d.vat);
-
-  $('warnings').innerHTML = d.warnings.map((w) => `<li>${esc(WARNINGS[w] || w)}</li>`).join('');
-
-  $('empty').classList.add('hidden');
-  $('result').classList.remove('hidden');
-}
-</script>
+<script src="app.js"></script>
 </body>
 </html>

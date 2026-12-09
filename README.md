@@ -23,7 +23,7 @@ n8n workflow "Tax rule watch" (separate)
    change found → Claude drafts the update → accountant approves → tax-rules.json updated
 
 n8n workflow "Tax rule check (dashboard)"
-   "Check for rule updates" button → same draft and checks → the dashboard shows the regulation
+   "Controleer op regelwijzigingen" button → same draft and checks → the dashboard shows the regulation
    and asks "use it?" → Yes: tax-rules.json updated, No: nothing changes
 ```
 
@@ -40,7 +40,7 @@ Claude never calculates. It only explains numbers the Code node produced.
 | `demo-script.md` | What to click and say in the pitch, with expected numbers |
 | `tax-rules.json` | Starting rules file (version `2026.0`); the live copy is on the server, see below |
 | `workflows/*.json` | The three workflows as deployed on the server (generated from the `n8n-*.md` files by `tools/build-server.js`) |
-| `dashboard/index.html` | The dashboard; open it in a browser, the n8n URL is the `N8N_URL` line |
+| `dashboard/` | The dashboard, in Dutch: `index.html` (open it in a browser), `style.css`, and `app.js` (the n8n URL is its `N8N_URL` line) |
 | `reset-rules.ps1` | Resets the server's rules file to version `2026.0` before a rehearsal |
 | `tools/` | `build-server.js` generates the workflows; `deploy-server.js` uploads them (`deploy`) or only resets the rules (`reset`) |
 | `.env` | `N8N_API_KEY` for the server. Keep it private; revoke the key after the pitch |
@@ -49,7 +49,7 @@ Claude never calculates. It only explains numbers the Code node produced.
 
 - n8n runs on the server computer, reached at `https://never-pug-motivate.ngrok-free.dev`. The live rules file is `C:\Users\USER\.n8n-files\tax-rules.json` there.
 - Claude is called with an HTTP Request node and the server's "Anthropic – DRP" credential, through the `anthropicBaseUrl` in the "DRP settings" data table, like the DRP workflows. Model: `claude-sonnet-5-5`.
-- The dashboard's **Check for rule updates** button calls "Tax rule check (dashboard)" (`tax-rule-check`, then `tax-rule-apply` on Yes). Deploying activates it. Anyone who can open the dashboard can approve a rule change this way; the email approval below is the accountant-only path.
+- The dashboard's **Controleer op regelwijzigingen** (check for rule updates) button calls "Tax rule check (dashboard)" (`tax-rule-check`, then `tax-rule-apply` on Yes). Deploying activates it. Anyone who can open the dashboard can approve a rule change this way; the email approval below is the accountant-only path.
 - The accountant approval is an email sent through Resend ("Resend – DRP", sender `mailFrom` from "DRP settings"), with Approve / Reject links that resume a Wait node. This replaces the Gmail node in `n8n-rule-watch.md`, because the server has no Gmail credential.
 - To change a workflow: edit the `n8n-*.md` file, then run `node tools/build-server.js . PLACEHOLDER <approver email>` and `node tools/deploy-server.js . .env https://never-pug-motivate.ngrok-free.dev deploy`. Deploying also resets the rules to `2026.0`.
 
@@ -57,13 +57,13 @@ Claude never calculates. It only explains numbers the Code node produced.
 
 Four statuses: **side job** (bijberoep), **main occupation** (hoofdberoep), **starter** (primostarter in main occupation, first year) and **student-entrepreneur**. Plus a VAT exemption check (EUR 25,000 threshold) and the 2026 advance payment deadlines.
 
-Optional inputs under "More details": the social insurance fund's management fee (%) and the number of dependent children (raises the tax-free sum).
+Optional inputs under "Meer details" (more details): the social insurance fund's management fee (%) and the number of dependent children (raises the tax-free sum).
 
 Not covered (said in the guidance): a partner's income and joint taxation, the extra amount for children under 3, the refundable child tax credit, deductions such as pension savings, the flat-rate cost option, and the entrepreneur deduction that starts in income year 2027.
 
 ## Dashboard contract
 
-The dashboard is plain HTML, CSS and JS. For an estimate it sends one POST request and renders one JSON response. The **Check for rule updates** button uses two more webhooks, `tax-rule-check` and `tax-rule-apply`, described at the end of `n8n-rule-watch.md`.
+The dashboard is plain HTML, CSS and JS. For an estimate it sends one POST request and renders one JSON response. The **Controleer op regelwijzigingen** button uses two more webhooks, `tax-rule-check` and `tax-rule-apply`, described at the end of `n8n-rule-watch.md`.
 
 **Request** `POST {N8N_URL}/webhook/tax-sim`
 
@@ -109,18 +109,20 @@ The dashboard is plain HTML, CSS and JS. For an estimate it sends one POST reque
   },
   "vat": { "status": "not_applicable" },
   "advancePayments": [{ "label": "VA1", "deadline": "2026-04-10", "bonus": 0.03 }],
-  "steps": [{ "id": "social", "label": "Social contributions per year", "value": 2050, "rule": "Side job: ..." }],
+  "steps": [{ "id": "social", "label": "Sociale bijdragen per jaar", "value": 2050, "rule": "Bijberoep: ..." }],
   "warnings": ["estimate_only", "fund_fee_missing"],
   "guidance": "markdown text from Claude",
   "guidanceChecked": true
 }
 ```
 
+Step labels, rule notes and error messages are in Dutch, because the dashboard is in Dutch. Amounts inside the rule notes are written the Dutch way (`€ 17.374,08`, `20,5%`); the "Check numbers" node reads them that way. `lang` only changes the language of `guidance`.
+
 `socialQuarter` is what goes to the fund each quarter, so it includes `fundFee`. `socialYear` is the contributions alone.
 
 Show `rulesVersion` small on the screen. It makes the rule update visible in the demo.
 
-Suggested screen: a form on the left, and on the right three cards (set aside per year, per month, per quarter), the `steps` as a "how we got here" list, and the `guidance` below.
+Suggested screen: a form on the left, and on the right three cards (set aside per year, per month, per quarter), the `steps` as a "how we got here" list ("Hoe we tot dit bedrag komen"), and the `guidance` below.
 
 ## Setup checklist
 

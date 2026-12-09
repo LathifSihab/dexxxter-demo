@@ -49,12 +49,15 @@ const rules = loaded.data ?? loaded;
 
 const allowedStatus = ['side_job', 'main', 'starter', 'student'];
 if (!allowedStatus.includes(input.status)) {
-  return [{ json: { error: 'status must be one of ' + allowedStatus.join(', ') } }];
+  return [{ json: { error: 'Ongeldig statuut. Kies een van: ' + allowedStatus.join(', ') } }];
 }
 
 function calculate(input, rules) {
   const r = rules;
   const round = (n) => Math.round(n * 100) / 100;
+  // Dutch formats for the rule notes on the dashboard: € 17.374,08 and 20,5% (Check numbers reads them back)
+  const amt = (n) => { const [i, d] = round(n).toFixed(2).split('.'); return '€ ' + i.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (d === '00' ? '' : ',' + d); };
+  const pc = (rate) => String(round(rate * 100)).replace('.', ',') + '%';
   const status = input.status;
   const turnover = Math.max(0, Number(input.turnover) || 0);
   const costs = Math.max(0, Number(input.costs) || 0);
@@ -70,23 +73,23 @@ function calculate(input, rules) {
   const prop = (x) => Math.min(x, s.ceiling1) * s.rateLow + Math.max(0, Math.min(x, s.ceiling2) - s.ceiling1) * s.rateHigh;
   let social = 0, socialRule = '';
   const mainRules = (p) => {
-    if (p < s.main.minIncome) return [s.main.minQuarter * 4, `Main occupation: income below ${s.main.minIncome}, so the minimum of ${s.main.minQuarter} per quarter applies`];
-    return [prop(p), `Main occupation: ${s.rateLow * 100}% up to ${s.ceiling1}, ${s.rateHigh * 100}% up to ${s.ceiling2}`];
+    if (p < s.main.minIncome) return [s.main.minQuarter * 4, `Hoofdberoep: inkomen onder ${amt(s.main.minIncome)}, dus geldt het minimum van ${amt(s.main.minQuarter)} per kwartaal`];
+    return [prop(p), `Hoofdberoep: ${pc(s.rateLow)} tot ${amt(s.ceiling1)}, ${pc(s.rateHigh)} tot ${amt(s.ceiling2)}`];
   };
   if (status === 'main') [social, socialRule] = mainRules(profit);
   else if (status === 'starter') {
-    if (profit <= s.starter.maxIncome) { social = s.starter.firstQuarter + 3 * s.starter.otherQuarters; socialRule = `Starter (primostarter): income up to ${s.starter.maxIncome}, so ${s.starter.firstQuarter} in the first quarter and ${s.starter.otherQuarters} in the next three`; }
+    if (profit <= s.starter.maxIncome) { social = s.starter.firstQuarter + 3 * s.starter.otherQuarters; socialRule = `Starter (primostarter): inkomen tot ${amt(s.starter.maxIncome)}, dus ${amt(s.starter.firstQuarter)} in het eerste kwartaal en ${amt(s.starter.otherQuarters)} in de drie volgende`; }
     else [social, socialRule] = mainRules(profit);
     warnings.push('starter_conditions');
   } else if (status === 'side_job') {
-    if (profit < s.sideJob.threshold) { social = 0; socialRule = `Side job: income below ${s.sideJob.threshold}, so no contributions`; }
-    else { social = prop(profit); socialRule = `Side job: income above ${s.sideJob.threshold}, so ${s.rateLow * 100}% of all income`; }
+    if (profit < s.sideJob.threshold) { social = 0; socialRule = `Bijberoep: inkomen onder ${amt(s.sideJob.threshold)}, dus geen bijdragen`; }
+    else { social = prop(profit); socialRule = `Bijberoep: inkomen boven ${amt(s.sideJob.threshold)}, dus ${pc(s.rateLow)} op het volledige inkomen`; }
   } else if (status === 'student') {
-    if (profit < s.student.threshold) { social = 0; socialRule = `Student-entrepreneur: income below ${s.student.threshold}, so no contributions (exemption must be requested)`; }
-    else if (profit <= s.student.upper) { social = (profit - s.student.threshold) * s.rateLow; socialRule = `Student-entrepreneur: ${s.rateLow * 100}% only on income above ${s.student.threshold}`; }
+    if (profit < s.student.threshold) { social = 0; socialRule = `Student-zelfstandige: inkomen onder ${amt(s.student.threshold)}, dus geen bijdragen (de vrijstelling moet aangevraagd worden)`; }
+    else if (profit <= s.student.upper) { social = (profit - s.student.threshold) * s.rateLow; socialRule = `Student-zelfstandige: ${pc(s.rateLow)} enkel op het inkomen boven ${amt(s.student.threshold)}`; }
     else [social, socialRule] = mainRules(profit);
     warnings.push('student_conditions');
-  } else throw new Error('Unknown status: ' + status);
+  } else throw new Error('Onbekend statuut: ' + status);
 
   // social insurance fund management fee: a percentage on top of the contributions, deductible like them
   const fundFee = social * fundFeeRate;
@@ -119,18 +122,18 @@ function calculate(input, rules) {
   }
 
   const setAside = socialPaid + taxFromBusiness;
-  steps.push({ id: 'profit', label: 'Profit (turnover minus costs)', value: round(profit) });
-  steps.push({ id: 'social', label: 'Social contributions per year', value: round(social), rule: socialRule, source: 'social' });
-  if (fundFee > 0) steps.push({ id: 'fund_fee', label: 'Social insurance fund fee per year', value: round(fundFee), rule: `${round(fundFeeRate * 100)}% of the contributions` });
-  steps.push({ id: 'social_quarter', label: fundFee > 0 ? 'Paid to the fund per quarter (average, incl. fee)' : 'Social contributions per quarter (average)', value: round(socialPaid / 4) });
-  steps.push({ id: 'self_taxable', label: fundFee > 0 ? 'Taxable business income (profit minus contributions and fee)' : 'Taxable business income (profit minus contributions)', value: round(selfTaxable) });
-  if (status === 'side_job') steps.push({ id: 'salary', label: 'Taxable salary entered', value: round(salary) });
-  steps.push({ id: 'total_taxable', label: 'Total taxable income', value: round(totalTaxable), rule: 'Brackets apply to salary and business income together', source: 'brackets' });
-  steps.push({ id: 'tax_free', label: 'Tax-free sum', value: round(taxFreeSum), source: 'tax_free_sum',
-    rule: children > 0 ? `${r.incomeTax.taxFreeSum} basic plus ${childSupplement} for ${children} dependent ${children === 1 ? 'child' : 'children'}` : undefined });
-  steps.push({ id: 'income_tax_total', label: 'Income tax incl. municipal surcharge', value: round(taxAll.total), rule: `Municipal surcharge ${round(municipalRate * 100)}%` });
-  if (status === 'side_job') steps.push({ id: 'tax_from_business', label: 'Extra income tax caused by the business', value: round(taxFromBusiness), rule: 'Tax with business income minus tax on salary alone' });
-  steps.push({ id: 'set_aside', label: 'Set aside for the year', value: round(setAside) });
+  steps.push({ id: 'profit', label: 'Winst (omzet min kosten)', value: round(profit) });
+  steps.push({ id: 'social', label: 'Sociale bijdragen per jaar', value: round(social), rule: socialRule, source: 'social' });
+  if (fundFee > 0) steps.push({ id: 'fund_fee', label: 'Beheerskosten sociaal verzekeringsfonds per jaar', value: round(fundFee), rule: `${pc(fundFeeRate)} van de bijdragen` });
+  steps.push({ id: 'social_quarter', label: fundFee > 0 ? 'Betaald aan het fonds per kwartaal (gemiddeld, incl. beheerskosten)' : 'Sociale bijdragen per kwartaal (gemiddeld)', value: round(socialPaid / 4) });
+  steps.push({ id: 'self_taxable', label: fundFee > 0 ? 'Belastbaar beroepsinkomen (winst min bijdragen en beheerskosten)' : 'Belastbaar beroepsinkomen (winst min bijdragen)', value: round(selfTaxable) });
+  if (status === 'side_job') steps.push({ id: 'salary', label: 'Ingevuld belastbaar loon', value: round(salary) });
+  steps.push({ id: 'total_taxable', label: 'Totaal belastbaar inkomen', value: round(totalTaxable), rule: 'De belastingschijven gelden voor loon en beroepsinkomen samen', source: 'brackets' });
+  steps.push({ id: 'tax_free', label: 'Belastingvrije som', value: round(taxFreeSum), source: 'tax_free_sum',
+    rule: children > 0 ? `${amt(r.incomeTax.taxFreeSum)} basis plus ${amt(childSupplement)} voor ${children} ${children === 1 ? 'kind' : 'kinderen'} ten laste` : undefined });
+  steps.push({ id: 'income_tax_total', label: 'Personenbelasting incl. gemeentebelasting', value: round(taxAll.total), rule: `Aanvullende gemeentebelasting ${pc(municipalRate)}` });
+  if (status === 'side_job') steps.push({ id: 'tax_from_business', label: 'Extra personenbelasting door de zelfstandige activiteit', value: round(taxFromBusiness), rule: 'Belasting met beroepsinkomen min belasting op het loon alleen' });
+  steps.push({ id: 'set_aside', label: 'Opzij te zetten voor het jaar', value: round(setAside) });
   return {
     rulesVersion: r.version, incomeYear: r.incomeYear, status,
     result: { profit: round(profit), socialYear: round(social), fundFee: round(fundFee), socialQuarter: round(socialPaid / 4), taxFreeSum: round(taxFreeSum), taxableBusiness: round(selfTaxable), totalTaxable: round(totalTaxable), incomeTaxTotal: round(taxAll.total), taxFromBusiness: round(taxFromBusiness), setAsideYear: round(setAside), setAsideMonth: round(setAside / 12) },
@@ -197,11 +200,6 @@ const calc = $('Calculate').first().json;
 const text = $input.first().json.text || '';
 
 function checkNumbers(text, calc) {
-  // collect every number the AI is allowed to quote
-  const allowed = new Set();
-  const add = (v) => { if (typeof v === 'number' && isFinite(v)) { allowed.add(Math.round(v)); allowed.add(Math.round(v * 100)); } };
-  const walk = (o) => { if (o == null) return; if (typeof o === 'number') add(o); else if (typeof o === 'object') Object.values(o).forEach(walk); else if (typeof o === 'string') (o.match(/\d+(?:\.\d+)?/g) || []).forEach((n) => add(Number(n))); };
-  walk(calc);
   // parse numbers written as 1.234,56 / 1,234.56 / 2050 / 2.050 / 1 234,56 (French spaces)
   const parse = (raw) => {
     let s = raw.replace(/[\s  ]/g, '');
@@ -211,10 +209,15 @@ function checkNumbers(text, calc) {
     else if (lastDot > -1 && /^\d{1,3}(\.\d{3})+$/.test(s)) { s = s.split('.').join(''); }
     return Number(s);
   };
-  const found = text.match(/\d{1,3}(?:[   ]\d{3})+(?:[.,]\d+)?|\d[\d.,]*\d|\d/g) || [];
+  const numbersIn = (s) => (s.match(/\d{1,3}(?:[   ]\d{3})+(?:[.,]\d+)?|\d[\d.,]*\d|\d/g) || []).map((raw) => ({ raw, n: parse(raw.replace(/[.,]$/, '')) }));
+  // collect every number the AI is allowed to quote (the rule notes write amounts the Dutch way, e.g. € 17.374,08)
+  const allowed = new Set();
+  const add = (v) => { if (typeof v === 'number' && isFinite(v)) { allowed.add(Math.round(v)); allowed.add(Math.round(v * 100)); } };
+  const walk = (o) => { if (o == null) return; if (typeof o === 'number') add(o); else if (typeof o === 'object') Object.values(o).forEach(walk); else if (typeof o === 'string') { (o.match(/\d+(?:\.\d+)?/g) || []).forEach((n) => add(Number(n))); numbersIn(o).forEach((x) => add(x.n)); } };
+  walk(calc);
+  const found = numbersIn(text);
   const bad = [];
-  for (const raw of found) {
-    const n = parse(raw.replace(/[.,]$/, ''));
+  for (const { raw, n } of found) {
     if (!isFinite(n) || n < 100) continue;           // ignore small counts like "4 quarters"
     if (n >= 1900 && n <= 2100 && Number.isInteger(n)) continue; // years
     if (!allowed.has(Math.round(n)) && !allowed.has(Math.round(n * 100))) bad.push(raw);

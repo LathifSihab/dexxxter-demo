@@ -29,7 +29,7 @@ Order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (true) → 8 → 9 (true) → 10 �
 // Demo stand-in for a page the real watch would download.
 // Paraphrased from Forum for the Future's summary of the law of 15 July 2026.
 return [{ json: {
-  title: 'Law of 15 July 2026 reforming personal income tax (Belgian Official Gazette, 29 July 2026)',
+  title: 'Wet van 15 juli 2026 houdende hervorming van de personenbelasting (Belgisch Staatsblad, 29 juli 2026)',
   url: 'https://blog.forumforthefuture.be/nl/article/personenbelasting-hervormd-wat-moet-u-hierover-weten/32238',
   text: 'De wet van 15 juli 2026 houdende hervorming van de personenbelasting werd op 29 juli 2026 bekendgemaakt in het Belgisch Staatsblad. Voor inkomstenjaar 2026 wordt de belastingvrije som verhoogd van 11.180 EUR naar 11.550 EUR.'
 } }];
@@ -94,7 +94,7 @@ const ALLOWED = [
 // Claude sometimes writes a sentence before the JSON; parse only the object itself.
 let proposal;
 try { proposal = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); }
-catch (e) { return [{ json: { changes: [], error: 'Claude did not return valid JSON', raw } }]; }
+catch (e) { return [{ json: { changes: [], error: 'Claude gaf geen geldige JSON terug', raw } }]; }
 
 const get = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
 const setPath = (o, p, v) => { const ks = p.split('.'); let a = o; ks.slice(0, -1).forEach((k) => { a = a[k]; }); a[ks.at(-1)] = v; };
@@ -167,7 +167,7 @@ Everything from node 3 onward stays the same. A new income year gets a new rules
 
 ## Dashboard button: check and approve on the screen
 
-The dashboard has a **Check for rule updates** button. It shows the latest regulation and asks: "Do you want to use this regulation as the source of information?" **Yes** saves the new rules, **No** changes nothing. This runs in a separate workflow, "Tax rule check (dashboard)", with two webhooks. It must be active.
+The dashboard has a **Controleer op regelwijzigingen** (check for rule updates) button. It shows the latest regulation and asks: "Wil je deze regelgeving als informatiebron gebruiken?" (do you want to use this regulation as the source of information?). **Ja** (yes) saves the new rules, **Nee** (no) changes nothing. This runs in a separate workflow, "Tax rule check (dashboard)", with two webhooks. It must be active.
 
 Steps 2 to 6 are the same nodes as above, with the same code and prompt. The browser never sends rule values: the server keeps the proposal it made, and Yes only sends its id.
 
@@ -225,9 +225,9 @@ const body = $('Apply request').first().json.body || {};
 const loaded = $('Extract current rules').first().json;
 const current = loaded.data ?? loaded;
 const pending = $getWorkflowStaticData('global').pending;
-const error = !pending ? 'There is no update waiting. Check for updates again.'
-  : body.proposalId !== pending.id ? 'This update is out of date. Check for updates again.'
-  : current.version !== pending.baseVersion ? `The rules changed to version ${current.version} in the meantime. Check for updates again.`
+const error = !pending ? 'Er staat geen wijziging klaar. Controleer opnieuw op regelwijzigingen.'
+  : body.proposalId !== pending.id ? 'Deze wijziging is niet meer actueel. Controleer opnieuw op regelwijzigingen.'
+  : current.version !== pending.baseVersion ? `De regels zijn intussen gewijzigd naar versie ${current.version}. Controleer opnieuw op regelwijzigingen.`
   : null;
 return [{ json: error ? { ok: false, error } : { ok: true, newRules: pending.newRules } }];
 ```
