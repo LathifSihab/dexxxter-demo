@@ -1,0 +1,98 @@
+[
+  {
+    "id": "SI-001",
+    "name_nl": "Binnenmuren schilderen (2 lagen)",
+    "name_fr": "Peinture des murs intérieurs (2 couches)",
+    "name_en": "Interior walls, painting (2 coats)",
+    "description": "Interior wall painting, two coats, price per m² of wall surface",
+    "unit": "m²",
+    "unit_price": 14.00,
+    "vat_rate": 21,
+    "construction": true,
+    "keywords": ["muur", "muren", "wand", "wanden", "binnenmuur", "mur", "murs", "paroi", "wall", "walls"]
+  },
+  {
+    "id": "SI-002",
+    "name_nl": "Plafond schilderen (2 lagen)",
+    "name_fr": "Peinture du plafond (2 couches)",
+    "name_en": "Ceiling, painting (2 coats)",
+    "description": "Ceiling painting, two coats, price per m² of ceiling surface",
+    "unit": "m²",
+    "unit_price": 16.00,
+    "vat_rate": 21,
+    "construction": true,
+    "keywords": ["plafond", "plafonds", "zoldering", "ceiling", "ceilings"]
+  },
+  {
+    "id": "SI-003",
+    "name_nl": "Voorbereiding: plamuren en schuren",
+    "name_fr": "Préparation : enduisage et ponçage",
+    "name_en": "Preparation: filling and sanding",
+    "description": "Filling holes and cracks and sanding before painting, price per m² of surface prepared",
+    "unit": "m²",
+    "unit_price": 8.00,
+    "vat_rate": 21,
+    "construction": true,
+    "keywords": ["plamuren", "plamuur", "schuren", "gaten", "barsten", "voorbereiding", "enduire", "enduit", "poncer", "fissures", "trous", "filling", "sanding", "cracks", "holes", "preparation"]
+  },
+  {
+    "id": "SI-004",
+    "name_nl": "Binnendeur schilderen (2 zijden)",
+    "name_fr": "Peinture de porte intérieure (2 faces)",
+    "name_en": "Interior door, painting (both sides)",
+    "description": "Interior door, both sides and frame, price per door",
+    "unit": "stuk",
+    "unit_price": 85.00,
+    "vat_rate": 21,
+    "construction": true,
+    "keywords": ["deur", "deuren", "binnendeur", "porte", "portes", "door", "doors"]
+  },
+  {
+    "id": "SI-005",
+    "name_nl": "Raamkader schilderen",
+    "name_fr": "Peinture de châssis de fenêtre",
+    "name_en": "Window frame, painting",
+    "description": "Window frame, price per frame",
+    "unit": "stuk",
+    "unit_price": 60.00,
+    "vat_rate": 21,
+    "construction": true,
+    "keywords": ["raam", "ramen", "raamkader", "kader", "chassis", "châssis", "fenêtre", "fenêtres", "window", "windows", "frame", "frames"]
+  },
+  {
+    "id": "SI-006",
+    "name_nl": "Afdekken en afplakken (forfait)",
+    "name_fr": "Protection et masquage (forfait)",
+    "name_en": "Covering and masking (flat fee)",
+    "description": "Covering floors and furniture and masking edges, flat fee per job",
+    "unit": "forfait",
+    "unit_price": 75.00,
+    "vat_rate": 21,
+    "construction": true,
+    "keywords": ["afdekken", "afplakken", "meubels", "vloer", "beschermen", "protection", "masquage", "bâche", "covering", "masking", "protect"]
+  },
+  {
+    "id": "SI-007",
+    "name_nl": "Buitengevel schilderen",
+    "name_fr": "Peinture de façade extérieure",
+    "name_en": "Exterior facade, painting",
+    "description": "Exterior facade painting, price per m² of facade",
+    "unit": "m²",
+    "unit_price": 22.00,
+    "vat_rate": 21,
+    "construction": true,
+    "keywords": ["gevel", "buitengevel", "buitenmuur", "façade", "facade", "extérieur", "exterior", "outside"]
+  },
+  {
+    "id": "SI-008",
+    "name_nl": "Verplaatsingskosten",
+    "name_fr": "Frais de déplacement",
+    "name_en": "Travel costs",
+    "description": "Travel costs, flat fee per job",
+    "unit": "forfait",
+    "unit_price": 35.00,
+    "vat_rate": 21,
+    "construction": false,
+    "keywords": ["verplaatsing", "verplaatsingskosten", "déplacement", "travel", "trip"]
+  }
+]

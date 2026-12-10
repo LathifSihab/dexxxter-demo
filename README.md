@@ -2,6 +2,8 @@
 
 A demo for the Dexxter pitch: a sole proprietor enters a few figures, gets a 2026 estimate of social contributions and income tax, and reads a plain-language explanation of what it means and what to do next. A second workflow shows how the tax rules stay up to date without anyone editing the calculator.
 
+A second page, **Offerte uit chat** (quote from chat, `dashboard/quote.html`), shows Feature 2 of the proposal: a customer describes a painting job in a website chat, n8n drafts a quote priced only from the owner's sales items, the owner reviews and sends it, the customer accepts, and one click turns it into an invoice. The Dexxter side is simulated behind one adapter. See "Quote from chat" below.
+
 Demo only. Not tax advice, and not built for production.
 
 ## The flow
@@ -40,9 +42,12 @@ Claude never calculates. It only explains numbers the Code node produced.
 | `demo-script.md` | What to click and say in the pitch, with expected numbers |
 | `tax-rules.json` | Starting rules file (version `2026.0`); the live copy is on the server, see below |
 | `workflows/*.json` | The three workflows as deployed on the server (generated from the `n8n-*.md` files by `tools/build-server.js`) |
-| `dashboard/` | The dashboard, in Dutch: `index.html` (open it in a browser), `style.css`, and `app.js` (the n8n URL is its `N8N_URL` line) |
+| `dashboard/` | The dashboard, in Dutch: `index.html` (open it in a browser), `style.css`, `app.js`, and `config.js` (the n8n URL is its `N8N_URL` line, used by both pages) |
+| `dashboard/quote.*` | The quote-from-chat page: `quote.html`, `quote.css`, `quote.js`, `quote-api.js` (the three webhook calls) and `quote-i18n.js` (all texts in NL, FR and EN) |
+| `n8n-quote-from-chat.md` | The four quote workflows, node by node, with all their code and both prompts |
+| `data/sales-items.json` | The fictional painter's sales items, the only source of prices on a quote |
 | `reset-rules.ps1` | Resets the server's rules file to version `2026.0` before a rehearsal |
-| `tools/` | `build-server.js` generates the workflows; `deploy-server.js` uploads them (`deploy`) or only resets the rules (`reset`) |
+| `tools/` | `build-server.js` generates the tax workflows; `build-quote.js` generates the quote workflows; `test-quote.js` tests the quote workflows offline; `deploy-server.js` uploads the tax workflows (`deploy`), only resets the rules (`reset`), or uploads the quote workflows (`quote`) |
 | `.env` | `N8N_API_KEY` for the server. Keep it private; revoke the key after the pitch |
 
 ## How it runs now
@@ -134,8 +139,43 @@ Suggested screen: a form on the left, and on the right three cards (set aside pe
 ### Two ngrok notes
 
 - **Run the demo on localhost if you can.** If the dashboard runs on the same laptop as n8n, call `http://localhost:5678/webhook/tax-sim`. The free ngrok domain shows a browser warning page and can break `fetch` calls. If you must use ngrok, add the header `ngrok-skip-browser-warning: true` to the request.
-- **The free ngrok URL changes on restart.** Keep the webhook URL in one `const N8N_URL = ...` line in the dashboard JS. If approval links must work from another device, set n8n's `WEBHOOK_URL` to the current ngrok URL.
+- **The free ngrok URL changes on restart.** The webhook URL is the one `const N8N_URL = ...` line in `dashboard/config.js`. If approval links must work from another device, set n8n's `WEBHOOK_URL` to the current ngrok URL.
 
 ### CORS
 
 In the Webhook node, set **Options → Allowed Origins (CORS)** to the dashboard's origin, or `*` for the demo.
+
+## Quote from chat
+
+```
+quote.html (customer chat | owner view)
+   │  X-Demo-Key header on every call
+   ▼
+"Quote chat"    Claude asks about the job, one or two questions at a time. It never sees or says a price;
+                a reply with an amount is replaced before it reaches the customer.
+"Quote draft"   Claude picks catalog items and the quantities the customer gave (it gets the catalog WITHOUT prices).
+                Code looks up every price, turns unclear requests into open lines, suggests VAT by fixed rules, adds up.
+"Quote action"  The state machine: edit, approve and send (blocked until the review flags are handled or the owner
+                ticks "I checked this"), accept or decline, convert to invoice, reset.
+"Dexxter adapter (mock)"  The only place that "talks to Dexxter". Its operations mirror API phase 1 of the proposal
+                (GET /sales-items, POST /contacts, POST /quotes, GET /quotes/{id}, POST /quotes/{id}/convert ...).
+                Data is kept in dexxter-mock.json next to tax-rules.json on the server.
+```
+
+Statuses: `draft` → `sent` → `accepted` or `declined` → `invoiced`. The page keeps the conversation and the quote id in `localStorage`, and reloads the quote from n8n after a refresh.
+
+Everything is fictional: the business "Verfwerk Demo", its prices and the example customers. Have an accountant check the VAT rules (6% renovation, reverse charge for building work) before showing them to Dexxter.
+
+**Build, test, deploy**
+
+```
+node tools/build-quote.js .
+node tools/test-quote.js .
+node tools/deploy-server.js . .env https://never-pug-motivate.ngrok-free.dev quote
+```
+
+The tests run the Code nodes of the built workflows offline, with Claude's answers stubbed: scenarios T1 to T10 from the plan, plus the guardrails (no price to Claude, no amount in the chat, review gate, forward-only statuses, rate limit). Deploying the quote workflows writes a fresh `dexxter-mock.json`, so it also empties the demo's quotes; it does not touch the tax workflows.
+
+**Opening the page.** The quote webhooks only accept calls from the Netlify site and from `localhost` / `127.0.0.1` on ports 8080, 5500 and 3000 (CORS), and every call carries the `X-Demo-Key` from `config.js`. Opening `quote.html` straight from disk does not work: serve the folder, for example with `npx serve dashboard -l 8080` or `python -m http.server 8080 -d dashboard`, and open `http://localhost:8080/quote.html`. To allow another origin, set `QUOTE_ALLOWED_ORIGINS` (comma-separated) when running `build-quote.js`.
+
+**Claude calls.** Same credential, proxy and model as the tax workflows (`claude-sonnet-5-5`), but with structured output (`output_config.format`) instead of free text, no `temperature` (this model rejects non-default values), and the server-side refusal fallback (`fallbacks: "default"`). Details in `n8n-quote-from-chat.md`.

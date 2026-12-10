@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo offerte uit chat</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="quote.css">
+</head>
+<body>
+<header>
+  <nav class="topnav" aria-label="Demo's">
+    <a href="index.html" data-i18n="navTax">Belastingsimulator</a>
+    <a href="quote.html" aria-current="page" data-i18n="navQuote">Offerte uit chat</a>
+  </nav>
+  <h1 data-i18n="title">Offerte uit chat</h1>
+  <span class="sub" data-i18n="subtitle"></span>
+  <div class="tools">
+    <label class="inline"><span data-i18n="langLabel">Taal</span>
+      <select id="lang">
+        <option value="nl">Nederlands</option>
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+    <label class="inline"><span data-i18n="example">Voorbeeld</span>
+      <select id="preset"></select>
+    </label>
+    <button type="button" class="btn" id="reset" data-i18n="reset">Demo resetten</button>
+  </div>
+</header>
+
+<p class="banner" data-i18n="banner"></p>
+
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" id="tabCustomer" aria-controls="customerPanel" aria-selected="true">
+    <span data-i18n="tabCustomer">Klant</span><span class="dot hidden" id="customerDot"></span>
+  </button>
+  <button type="button" role="tab" id="tabOwner" aria-controls="ownerPanel" aria-selected="false">
+    <span data-i18n="tabOwner">Zaakvoerder</span><span class="dot hidden" id="ownerDot"></span>
+  </button>
+</div>
+
+<main class="split">
+  <section class="pane active" id="customerPanel" role="tabpanel" aria-labelledby="tabCustomer">
+    <div class="pane-label" data-i18n="customerView"></div>
+    <div class="panel site">
+      <div class="site-bar"><span class="site-url">verfwerk-demo.be</span></div>
+      <div class="site-head"><strong>Verfwerk Demo</strong><span class="notes" data-i18n="siteTag"></span></div>
+
+      <ol class="messages" id="messages" aria-live="polite"></ol>
+      <p class="typing hidden" id="typing" data-i18n="typing"></p>
+      <p class="handed hidden" id="handedOver" data-i18n="handedOver"></p>
+      <p class="chat-error hidden" id="chatError" role="alert"><span id="chatErrorText"></span>
+        <button type="button" class="btn" id="retry" data-i18n="retry"></button></p>
+      <p class="preset-hint hidden" id="presetHint"></p>
+
+      <form class="composer" id="composer">
+        <label class="sr-only" for="input" data-i18n="inputLabel">Je bericht</label>
+        <textarea id="input" rows="2" maxlength="1000"></textarea>
+        <button type="submit" class="btn primary" id="send" data-i18n="send">Verstuur</button>
+      </form>
+    </div>
+
+    <div id="customerQuote" class="hidden" aria-live="polite"></div>
+  </section>
+
+  <section class="pane" id="ownerPanel" role="tabpanel" aria-labelledby="tabOwner">
+    <div class="pane-label" data-i18n="ownerView"></div>
+    <div id="owner" aria-live="polite"></div>
+    <details class="panel api" id="apiBox">
+      <summary data-i18n="apiTitle"></summary>
+      <p class="notes" data-i18n="apiNote"></p>
+      <ol class="api-list" id="apiCalls"></ol>
+    </details>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="quote-i18n.js"></script>
+<script src="quote-api.js"></script>
+<script src="quote.js"></script>
+</body>
+</html>

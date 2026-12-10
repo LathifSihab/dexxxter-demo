@@ -1,0 +1,208 @@
+{
+  "name": "Dexxter adapter (mock)",
+  "nodes": [
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000039",
+      "name": "Called by workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000040",
+      "name": "Read store",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "STORE_PATH",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000041",
+      "name": "Extract store",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "fromJson",
+        "binaryPropertyName": "data",
+        "destinationKey": "data",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000042",
+      "name": "Run operation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Added by tools/build-quote.js\nconst SEED_CATALOG = [{\"id\":\"SI-001\",\"name_nl\":\"Binnenmuren schilderen (2 lagen)\",\"name_fr\":\"Peinture des murs intérieurs (2 couches)\",\"name_en\":\"Interior walls, painting (2 coats)\",\"description\":\"Interior wall painting, two coats, price per m² of wall surface\",\"unit\":\"m²\",\"unit_price\":14,\"vat_rate\":21,\"construction\":true,\"keywords\":[\"muur\",\"muren\",\"wand\",\"wanden\",\"binnenmuur\",\"mur\",\"murs\",\"paroi\",\"wall\",\"walls\"]},{\"id\":\"SI-002\",\"name_nl\":\"Plafond schilderen (2 lagen)\",\"name_fr\":\"Peinture du plafond (2 couches)\",\"name_en\":\"Ceiling, painting (2 coats)\",\"description\":\"Ceiling painting, two coats, price per m² of ceiling surface\",\"unit\":\"m²\",\"unit_price\":16,\"vat_rate\":21,\"construction\":true,\"keywords\":[\"plafond\",\"plafonds\",\"zoldering\",\"ceiling\",\"ceilings\"]},{\"id\":\"SI-003\",\"name_nl\":\"Voorbereiding: plamuren en schuren\",\"name_fr\":\"Préparation : enduisage et ponçage\",\"name_en\":\"Preparation: filling and sanding\",\"description\":\"Filling holes and cracks and sanding before painting, price per m² of surface prepared\",\"unit\":\"m²\",\"unit_price\":8,\"vat_rate\":21,\"construction\":true,\"keywords\":[\"plamuren\",\"plamuur\",\"schuren\",\"gaten\",\"barsten\",\"voorbereiding\",\"enduire\",\"enduit\",\"poncer\",\"fissures\",\"trous\",\"filling\",\"sanding\",\"cracks\",\"holes\",\"preparation\"]},{\"id\":\"SI-004\",\"name_nl\":\"Binnendeur schilderen (2 zijden)\",\"name_fr\":\"Peinture de porte intérieure (2 faces)\",\"name_en\":\"Interior door, painting (both sides)\",\"description\":\"Interior door, both sides and frame, price per door\",\"unit\":\"stuk\",\"unit_price\":85,\"vat_rate\":21,\"construction\":true,\"keywords\":[\"deur\",\"deuren\",\"binnendeur\",\"porte\",\"portes\",\"door\",\"doors\"]},{\"id\":\"SI-005\",\"name_nl\":\"Raamkader schilderen\",\"name_fr\":\"Peinture de châssis de fenêtre\",\"name_en\":\"Window frame, painting\",\"description\":\"Window frame, price per frame\",\"unit\":\"stuk\",\"unit_price\":60,\"vat_rate\":21,\"construction\":true,\"keywords\":[\"raam\",\"ramen\",\"raamkader\",\"kader\",\"chassis\",\"châssis\",\"fenêtre\",\"fenêtres\",\"window\",\"windows\",\"frame\",\"frames\"]},{\"id\":\"SI-006\",\"name_nl\":\"Afdekken en afplakken (forfait)\",\"name_fr\":\"Protection et masquage (forfait)\",\"name_en\":\"Covering and masking (flat fee)\",\"description\":\"Covering floors and furniture and masking edges, flat fee per job\",\"unit\":\"forfait\",\"unit_price\":75,\"vat_rate\":21,\"construction\":true,\"keywords\":[\"afdekken\",\"afplakken\",\"meubels\",\"vloer\",\"beschermen\",\"protection\",\"masquage\",\"bâche\",\"covering\",\"masking\",\"protect\"]},{\"id\":\"SI-007\",\"name_nl\":\"Buitengevel schilderen\",\"name_fr\":\"Peinture de façade extérieure\",\"name_en\":\"Exterior facade, painting\",\"description\":\"Exterior facade painting, price per m² of facade\",\"unit\":\"m²\",\"unit_price\":22,\"vat_rate\":21,\"construction\":true,\"keywords\":[\"gevel\",\"buitengevel\",\"buitenmuur\",\"façade\",\"facade\",\"extérieur\",\"exterior\",\"outside\"]},{\"id\":\"SI-008\",\"name_nl\":\"Verplaatsingskosten\",\"name_fr\":\"Frais de déplacement\",\"name_en\":\"Travel costs\",\"description\":\"Travel costs, flat fee per job\",\"unit\":\"forfait\",\"unit_price\":35,\"vat_rate\":21,\"construction\":false,\"keywords\":[\"verplaatsing\",\"verplaatsingskosten\",\"déplacement\",\"travel\",\"trip\"]}];\n\n// Code node \"Run operation\": the mock Dexxter API. The build adds SEED_CATALOG from data/sales-items.json.\nconst call = $('Called by workflow').first().json;\nconst loaded = $('Extract store').first().json;\nconst fresh = () => ({ sales_items: JSON.parse(JSON.stringify(SEED_CATALOG)), contacts: [], quotes: [], invoices: [],\n  seq: { contact: 0, quote: 0, invoice: 0 } });\nlet store = loaded && loaded.data && Array.isArray(loaded.data.sales_items) ? loaded.data : fresh();\nconst data = call.data && typeof call.data === 'object' ? call.data : {};\nconst now = new Date().toISOString();\nconst year = now.slice(0, 4);\nconst nextId = (kind, prefix) => { store.seq[kind] = (store.seq[kind] || 0) + 1; return prefix + String(store.seq[kind]).padStart(4, '0'); };\nconst findQuote = (id) => store.quotes.find((q) => q.quote_id === id);\nconst done = (endpoint, result) => [{ json: { ok: true, endpoint, result, error: '', store } }];\nconst fail = (endpoint, error) => [{ json: { ok: false, endpoint, result: null, error, store } }];\nconst CONTACT_FIELDS = ['type', 'name', 'email', 'phone', 'company', 'vat_number', 'postcode'];\n\nswitch (call.operation) {\n  case 'listSalesItems':\n    return done('GET /sales-items', store.sales_items);\n\n  case 'createContact': {\n    const fields = Object.fromEntries(CONTACT_FIELDS.map((k) => [k, data[k] ?? null]));\n    fields.email = fields.email ? String(fields.email).toLowerCase() : null;\n    let c = fields.email && store.contacts.find((x) => x.email === fields.email);\n    if (c) Object.assign(c, fields, { updated_at: now });\n    else { c = { contact_id: nextId('contact', 'C-'), ...fields, created_at: now }; store.contacts.push(c); }\n    return done('POST /contacts', c);\n  }\n\n  case 'createDraftQuote': {\n    const q = { ...data, quote_id: nextId('quote', `DQ-${year}-`), status: 'draft', created_at: now,\n      history: [{ status: 'draft', at: now, by: 'ai' }] };\n    store.quotes.push(q);\n    return done('POST /quotes', q);\n  }\n\n  case 'getQuote': {\n    const q = findQuote(data.quote_id);\n    return q ? done(`GET /quotes/${q.quote_id}`, q) : fail(`GET /quotes/${data.quote_id}`, 'not_found');\n  }\n\n  case 'updateQuote': {\n    const next = data.quote || {};\n    const q = findQuote(next.quote_id);\n    if (!q) return fail(`PATCH /quotes/${next.quote_id}`, 'not_found');\n    if (q.status !== 'draft') return fail(`PATCH /quotes/${q.quote_id}`, 'only_drafts_can_change');\n    const saved = { ...next, quote_id: q.quote_id, created_at: q.created_at };\n    store.quotes = store.quotes.map((x) => (x.quote_id === q.quote_id ? saved : x));\n    return done(`PATCH /quotes/${q.quote_id}`, saved);\n  }\n\n  case 'updateQuoteStatus': {\n    const q = findQuote(data.quote_id);\n    if (!q) return fail(`POST /quotes/${data.quote_id}/status`, 'not_found');\n    const NEXT = { sent: ['accepted', 'declined'] };\n    if (!(NEXT[q.status] || []).includes(data.status)) return fail(`POST /quotes/${q.quote_id}/status`, 'not_allowed');\n    q.status = data.status;\n    q[data.status + '_at'] = now;\n    q.history.push({ status: data.status, at: now, by: data.by || 'customer' });\n    return done(`POST /quotes/${q.quote_id}/status`, q);\n  }\n\n  case 'convertToInvoice': {\n    const q = findQuote(data.quote_id);\n    if (!q) return fail(`POST /quotes/${data.quote_id}/convert`, 'not_found');\n    if (q.status !== 'accepted') return fail(`POST /quotes/${q.quote_id}/convert`, 'quote_not_accepted');\n    // Belgian B2B invoices go over Peppol; a private customer gets an email\n    const delivery = q.customer && q.customer.type === 'business' ? 'peppol' : 'email';\n    const invoice = { invoice_id: nextId('invoice', `INV-${year}-`), quote_id: q.quote_id, customer: q.customer,\n      lines: q.lines, totals: q.totals, vat: q.vat_suggestion, delivery, created_at: now };\n    store.invoices.push(invoice);\n    q.status = 'invoiced';\n    q.invoiced_at = now;\n    q.invoice = { invoice_id: invoice.invoice_id, delivery, created_at: now };\n    q.history.push({ status: 'invoiced', at: now, by: 'owner' });\n    return done(`POST /quotes/${q.quote_id}/convert`, { quote: q, invoice });\n  }\n\n  case 'reset':\n    store = fresh();\n    return done('(demo) reset', { reset: true });\n\n  default:\n    return fail(String(call.operation), 'unknown_operation');\n}"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000043",
+      "name": "Store only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Run operation').first().json.store }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000044",
+      "name": "To JSON file",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "toJson",
+        "mode": "each",
+        "options": {
+          "format": true,
+          "fileName": "dexxter-mock.json"
+        }
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000045",
+      "name": "Save store",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "write",
+        "fileName": "STORE_PATH",
+        "dataPropertyName": "data",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000046",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Result\"\nconst r = $('Run operation').first().json;\nreturn [{ json: { ok: r.ok, endpoint: r.endpoint, result: r.result, error: r.error } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Called by workflow": {
+      "main": [
+        [
+          {
+            "node": "Read store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read store": {
+      "main": [
+        [
+          {
+            "node": "Extract store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract store": {
+      "main": [
+        [
+          {
+            "node": "Run operation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run operation": {
+      "main": [
+        [
+          {
+            "node": "Store only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store only": {
+      "main": [
+        [
+          {
+            "node": "To JSON file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To JSON file": {
+      "main": [
+        [
+          {
+            "node": "Save store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save store": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

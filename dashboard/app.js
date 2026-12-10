@@ -1,6 +1,4 @@
-// Keep the n8n URL in this one line (ngrok URLs change on restart).
-const N8N_URL = 'https://never-pug-motivate.ngrok-free.dev';
-
+// N8N_URL comes from config.js (shared with the quote page).
 const $ = (id) => document.getElementById(id);
 const eur = (n) => new Intl.NumberFormat('nl-BE', { style: 'currency', currency: 'EUR' }).format(n);
 const pct = (n) => new Intl.NumberFormat('nl-BE', { style: 'percent', maximumFractionDigits: 1 }).format(n);

@@ -1,0 +1,371 @@
+{
+  "name": "Quote action",
+  "nodes": [
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000025",
+      "name": "Action request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "quote-action",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://tax-simulation-demo.netlify.app,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5500,http://127.0.0.1:5500,http://localhost:3000,http://127.0.0.1:3000"
+        }
+      },
+      "webhookId": "7a1d2c3e-5b6f-4a70-9e81-2c3d4e5f6083"
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000026",
+      "name": "Check action input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Added by tools/build-quote.js\nconst DEMO_KEY = \"dexxter-quote-demo-2026\";\n\n// Shared: common (in front of every Code node of the chat, draft and action workflows)\nconst LANGS = ['nl', 'fr', 'en'];\nconst langOf = (v) => (LANGS.includes(v) ? v : 'nl');\n// One line of text: no HTML, no runs of spaces, at most `max` characters\nconst clean = (v, max = 300) => String(v ?? '').replace(/<[^>]*>/g, '').replace(/\\s+/g, ' ').trim().slice(0, max);\n// A euro amount, or a price per unit: \"€ 14\", \"14 EUR\", \"500 euro\", \"14 per m²\"\nconst MONEY = /(€|\\beur\\b|\\beuros?\\b)\\s*\\d|\\d[\\d.,]*\\s*(€|\\beur\\b|\\beuros?\\b)|\\b\\d+(?:[.,]\\d+)?\\s*(?:per|par|pro|\\/)\\s*(?:m²|m2|vierkante|stuk|uur|heure|hour|pièce|piece)/i;\n\n// Claude's JSON answer, or null when Claude failed, refused or wrote something else.\n// The schema is not enforced on every path (the DRP proxy may drop output_config), so this also accepts\n// JSON inside ```json fences or after a sentence: it takes the outermost {...}.\nconst claudeJson = (res) => {\n  if (!res || res.error || res.stop_reason === 'refusal') return null;\n  const text = (res.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');\n  const start = text.indexOf('{');\n  const end = text.lastIndexOf('}');\n  if (start < 0 || end <= start) return null;\n  try { const out = JSON.parse(text.slice(start, end + 1)); return out && typeof out === 'object' ? out : null; } catch (e) { return null; }\n};\n\n// The transcript the browser sends: user/assistant turns, plain text, at most 20 turns of 1,000 characters\nfunction cleanMessages(raw) {\n  if (!Array.isArray(raw)) return { error: 'no_messages' };\n  if (raw.length > 20) return { error: 'too_many_messages' };\n  const messages = raw\n    .map((m) => ({ role: m && m.role === 'assistant' ? 'assistant' : 'user',\n      content: String((m && m.content) ?? '').replace(/<[^>]*>/g, '').replace(/[ \\t]+/g, ' ').trim().slice(0, 1000) }))\n    .filter((m) => m.content);\n  if (!messages.length) return { error: 'no_messages' };\n  return { messages };\n}\n\n// The job details, whatever Claude or the browser sent: known fields only, null when unknown.\n// Also accepts the shapes Claude falls back to without an enforced schema: \"description\" for \"text\",\n// and the contact fields next to the job instead of under \"customer\".\nfunction normalizeCollected(c) {\n  c = c && typeof c === 'object' ? c : {};\n  const s = (v, max) => { const t = clean(v, max); return t || null; };\n  const b = (v) => (v === true || v === false ? v : null);\n  const nested = c.customer && typeof c.customer === 'object' ? c.customer : {};\n  const pick = (...keys) => { for (const k of keys) { const v = nested[k] ?? c[k]; if (v !== undefined && v !== null && v !== '') return v; } return null; };\n  const cust = { name: pick('name', 'customer_name'), email: pick('email'), phone: pick('phone'), company: pick('company', 'company_name'),\n    vat_number: pick('vat_number', 'vat'), postcode: pick('postcode', 'postal_code', 'zip') };\n  return {\n    job_items: (Array.isArray(c.job_items) ? c.job_items : []).slice(0, 20)\n      .map((j) => ({ text: clean(j && (j.text ?? j.description ?? j.item), 200),\n        qty: j && typeof j.qty === 'number' && Number.isFinite(j.qty) && j.qty > 0 ? j.qty : null,\n        unit: s(j && j.unit, 20) }))\n      .filter((j) => j.text),\n    location_type: ['inside', 'outside', 'both'].includes(c.location_type) ? c.location_type : null,\n    building_older_than_10y: b(c.building_older_than_10y),\n    is_dwelling: b(c.is_dwelling),\n    customer_type: ['private', 'business'].includes(c.customer_type) ? c.customer_type : null,\n    customer: {\n      name: s(cust.name, 100), email: s(cust.email, 150), phone: s(cust.phone, 40),\n      company: s(cust.company, 150), vat_number: s(cust.vat_number, 30), postcode: s(cust.postcode, 10)\n    },\n    timing: s(c.timing, 150),\n    notes: clean(c.notes, 500)\n  };\n}\n\n// Shared: guard (in front of the three \"Check ... input\" nodes; the build adds DEMO_KEY from dashboard/config.js)\n// Demo key, then a rate limit per IP address kept in the workflow's static data.\n// n8n saves static data only in production runs (active workflow), which is how these run.\nfunction checkRequest(req, limitPer10Min) {\n  const headers = req.headers || {};\n  if (headers['x-demo-key'] !== DEMO_KEY) return 'bad_key';\n  const ip = String(headers['x-forwarded-for'] || headers['x-real-ip'] || 'unknown').split(',')[0].trim();\n  const stat = $getWorkflowStaticData('global');\n  const now = Date.now();\n  const recent = (stat.calls || []).filter((c) => now - c.t < 10 * 60 * 1000);\n  if (recent.filter((c) => c.ip === ip).length >= limitPer10Min) { stat.calls = recent; return 'rate_limited'; }\n  recent.push({ ip, t: now });\n  stat.calls = recent.slice(-500);\n  return '';\n}\n\n// Code node \"Check action input\"\nconst req = $input.first().json;\nconst body = req.body || {};\nconst lang = langOf(body.lang);\nconst blocked = checkRequest(req, 120);\nif (blocked) return [{ json: { error: blocked, lang } }];\nconst ACTIONS = ['get', 'update', 'approve_send', 'accept', 'decline', 'convert_to_invoice', 'reset'];\nif (!ACTIONS.includes(body.action)) return [{ json: { error: 'unknown_action', lang } }];\nconst quote_id = typeof body.quote_id === 'string' && /^DQ-\\d{4}-\\d{4,}$/.test(body.quote_id) ? body.quote_id : null;\nif (body.action !== 'reset' && !quote_id) return [{ json: { error: 'quote_not_found', lang } }];\nconst payload = body.payload && typeof body.payload === 'object' ? body.payload : {};\nreturn [{ json: { error: '', lang, action: body.action, quote_id, payload } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000028",
+      "name": "Input ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0d3c7a10-0000-4000-9000-000000000027",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000029",
+      "name": "Ask for sales items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Ask for sales items\"\nreturn [{ json: { operation: 'listSalesItems', data: {} } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000030",
+      "name": "Dexxter: list sales items",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "DEXXTER_ADAPTER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000031",
+      "name": "Ask for quote",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Ask for quote\"\nreturn [{ json: { operation: 'getQuote', data: { quote_id: $('Check action input').first().json.quote_id } } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000032",
+      "name": "Dexxter: get quote",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "DEXXTER_ADAPTER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000033",
+      "name": "Apply action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Shared: common (in front of every Code node of the chat, draft and action workflows)\nconst LANGS = ['nl', 'fr', 'en'];\nconst langOf = (v) => (LANGS.includes(v) ? v : 'nl');\n// One line of text: no HTML, no runs of spaces, at most `max` characters\nconst clean = (v, max = 300) => String(v ?? '').replace(/<[^>]*>/g, '').replace(/\\s+/g, ' ').trim().slice(0, max);\n// A euro amount, or a price per unit: \"€ 14\", \"14 EUR\", \"500 euro\", \"14 per m²\"\nconst MONEY = /(€|\\beur\\b|\\beuros?\\b)\\s*\\d|\\d[\\d.,]*\\s*(€|\\beur\\b|\\beuros?\\b)|\\b\\d+(?:[.,]\\d+)?\\s*(?:per|par|pro|\\/)\\s*(?:m²|m2|vierkante|stuk|uur|heure|hour|pièce|piece)/i;\n\n// Claude's JSON answer, or null when Claude failed, refused or wrote something else.\n// The schema is not enforced on every path (the DRP proxy may drop output_config), so this also accepts\n// JSON inside ```json fences or after a sentence: it takes the outermost {...}.\nconst claudeJson = (res) => {\n  if (!res || res.error || res.stop_reason === 'refusal') return null;\n  const text = (res.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');\n  const start = text.indexOf('{');\n  const end = text.lastIndexOf('}');\n  if (start < 0 || end <= start) return null;\n  try { const out = JSON.parse(text.slice(start, end + 1)); return out && typeof out === 'object' ? out : null; } catch (e) { return null; }\n};\n\n// The transcript the browser sends: user/assistant turns, plain text, at most 20 turns of 1,000 characters\nfunction cleanMessages(raw) {\n  if (!Array.isArray(raw)) return { error: 'no_messages' };\n  if (raw.length > 20) return { error: 'too_many_messages' };\n  const messages = raw\n    .map((m) => ({ role: m && m.role === 'assistant' ? 'assistant' : 'user',\n      content: String((m && m.content) ?? '').replace(/<[^>]*>/g, '').replace(/[ \\t]+/g, ' ').trim().slice(0, 1000) }))\n    .filter((m) => m.content);\n  if (!messages.length) return { error: 'no_messages' };\n  return { messages };\n}\n\n// The job details, whatever Claude or the browser sent: known fields only, null when unknown.\n// Also accepts the shapes Claude falls back to without an enforced schema: \"description\" for \"text\",\n// and the contact fields next to the job instead of under \"customer\".\nfunction normalizeCollected(c) {\n  c = c && typeof c === 'object' ? c : {};\n  const s = (v, max) => { const t = clean(v, max); return t || null; };\n  const b = (v) => (v === true || v === false ? v : null);\n  const nested = c.customer && typeof c.customer === 'object' ? c.customer : {};\n  const pick = (...keys) => { for (const k of keys) { const v = nested[k] ?? c[k]; if (v !== undefined && v !== null && v !== '') return v; } return null; };\n  const cust = { name: pick('name', 'customer_name'), email: pick('email'), phone: pick('phone'), company: pick('company', 'company_name'),\n    vat_number: pick('vat_number', 'vat'), postcode: pick('postcode', 'postal_code', 'zip') };\n  return {\n    job_items: (Array.isArray(c.job_items) ? c.job_items : []).slice(0, 20)\n      .map((j) => ({ text: clean(j && (j.text ?? j.description ?? j.item), 200),\n        qty: j && typeof j.qty === 'number' && Number.isFinite(j.qty) && j.qty > 0 ? j.qty : null,\n        unit: s(j && j.unit, 20) }))\n      .filter((j) => j.text),\n    location_type: ['inside', 'outside', 'both'].includes(c.location_type) ? c.location_type : null,\n    building_older_than_10y: b(c.building_older_than_10y),\n    is_dwelling: b(c.is_dwelling),\n    customer_type: ['private', 'business'].includes(c.customer_type) ? c.customer_type : null,\n    customer: {\n      name: s(cust.name, 100), email: s(cust.email, 150), phone: s(cust.phone, 40),\n      company: s(cust.company, 150), vat_number: s(cust.vat_number, 30), postcode: s(cust.postcode, 10)\n    },\n    timing: s(c.timing, 150),\n    notes: clean(c.notes, 500)\n  };\n}\n\n// Shared: quote-lib (in front of \"Price and validate\" and \"Apply action\")\n// All money is computed in whole cents, then shown in euros with 2 decimals.\nconst MAX_QTY = 10000;\nconst MAX_UNIT_PRICE = 100000;\nconst VAT_RATES = [21, 12, 6];\nconst cents = (n) => Math.round(Number(n) * 100);\nconst euros = (c) => Math.round(c) / 100;\nconst round2 = (n) => Math.round(Number(n) * 100) / 100;\nconst validQty = (q) => typeof q === 'number' && Number.isFinite(q) && q > 0 && q <= MAX_QTY;\nconst itemName = (item, lang) => item['name_' + lang] || item.name_nl;\nconst normUnit = (u) => {\n  const x = String(u || '').toLowerCase().trim();\n  if (['m2', 'm²', 'sqm', 'vierkante meter'].includes(x)) return 'm²';\n  if (/^(stuk|stuks|st|piece|pieces|pièce|pièces|pcs|pc)$/.test(x)) return 'stuk';\n  return x;\n};\n\n// A line priced from the catalog. The price is always the catalog's, whoever chose the item.\nconst catalogLine = (lineId, item, qty, lang, customerText, extra = {}) => ({\n  line_id: lineId, item_id: item.id, description: itemName(item, lang), qty, unit: item.unit,\n  unit_price: euros(cents(item.unit_price)), vat_rate: null, line_total: 0, source: 'catalog',\n  customer_text: customerText || null, confidence: null, flags: [], ...extra\n});\n\n// Belgian VAT number: BE + 10 digits starting with 0 or 1, last two digits = 97 - (first eight mod 97)\nfunction validBeVat(v) {\n  const m = String(v || '').toUpperCase().replace(/[\\s.\\-]/g, '').match(/^(?:BE)?(\\d{9,10})$/);\n  if (!m) return false;\n  const n = m[1].padStart(10, '0');\n  if (!/^[01]/.test(n)) return false;\n  return 97 - (Number(n.slice(0, 8)) % 97) === Number(n.slice(8));\n}\n\nconst VAT_TEXT = {\n  nl: {\n    renovation: 'Renovatie van een woning ouder dan 10 jaar, voor een particulier: 6% is mogelijk.',\n    notDwelling: 'Het gebouw is geen woning: 21%.',\n    newBuild: 'Woning jonger dan 10 jaar: 21%.',\n    ageUnknown: 'Leeftijd van het gebouw onbekend: 21% tot dat bevestigd is.',\n    typeUnknown: 'Niet bekend of de klant particulier of bedrijf is: 21% tot dat bevestigd is.',\n    reverse: 'Werk aan een gebouw voor een btw-plichtig bedrijf met Belgisch btw-nummer: btw verlegd (medecontractant).',\n    vatMissing: 'Zakelijke klant zonder btw-nummer: 21%. Vraag het btw-nummer na.',\n    vatInvalid: 'Het btw-nummer lijkt niet geldig: 21%. Controleer het nummer.',\n    noConstruction: 'Zakelijke klant, maar geen werk aan een gebouw: 21%.',\n    owner: 'Gekozen door de zaakvoerder.'\n  },\n  fr: {\n    renovation: 'Rénovation d’un logement de plus de 10 ans, pour un particulier : 6 % possible.',\n    notDwelling: 'Le bâtiment n’est pas un logement : 21 %.',\n    newBuild: 'Logement de moins de 10 ans : 21 %.',\n    ageUnknown: 'Âge du bâtiment inconnu : 21 % jusqu’à confirmation.',\n    typeUnknown: 'On ne sait pas si le client est un particulier ou une entreprise : 21 % jusqu’à confirmation.',\n    reverse: 'Travaux immobiliers pour une entreprise assujettie avec numéro de TVA belge : autoliquidation (cocontractant).',\n    vatMissing: 'Client professionnel sans numéro de TVA : 21 %. Demandez le numéro de TVA.',\n    vatInvalid: 'Le numéro de TVA ne semble pas valide : 21 %. Vérifiez le numéro.',\n    noConstruction: 'Client professionnel, mais pas de travaux immobiliers : 21 %.',\n    owner: 'Choisi par le gérant.'\n  },\n  en: {\n    renovation: 'Renovation of a home older than 10 years, for a private customer: 6% may apply.',\n    notDwelling: 'The building is not a home: 21%.',\n    newBuild: 'Home younger than 10 years: 21%.',\n    ageUnknown: 'Age of the building unknown: 21% until confirmed.',\n    typeUnknown: 'Not known whether the customer is private or a business: 21% until confirmed.',\n    reverse: 'Building work for a VAT-registered business with a Belgian VAT number: reverse charge (medecontractant).',\n    vatMissing: 'Business customer without a VAT number: 21%. Ask for the VAT number.',\n    vatInvalid: 'The VAT number does not look valid: 21%. Check the number.',\n    noConstruction: 'Business customer, but no building work: 21%.',\n    owner: 'Chosen by the owner.'\n  }\n};\n\n// The VAT suggestion. Rules in code, never Claude; the owner decides.\n// Have an accountant check these rules before showing them to Dexxter.\nfunction suggestVat(c, lines, byId, lang) {\n  const t = VAT_TEXT[lang] || VAT_TEXT.nl;\n  const s = (rate, reverse_charge, reason, needs_review) => ({ rate, reverse_charge, reason, needs_review, decided_by: 'rules' });\n  if (c.customer_type === 'business') {\n    const vat = c.customer && c.customer.vat_number;\n    if (!vat) return s(21, false, t.vatMissing, true);\n    if (!validBeVat(vat)) return s(21, false, t.vatInvalid, true);\n    if (!lines.some((l) => byId[l.item_id] && byId[l.item_id].construction)) return s(21, false, t.noConstruction, true);\n    return s(0, true, t.reverse, true);\n  }\n  if (c.customer_type === 'private') {\n    if (c.building_older_than_10y === false) return s(21, false, t.newBuild, false);\n    if (c.building_older_than_10y !== true) return s(21, false, t.ageUnknown, true);\n    if (c.is_dwelling === false) return s(21, false, t.notDwelling, true);\n    return s(6, false, t.renovation, true);\n  }\n  return s(21, false, t.typeUnknown, true);\n}\n\nfunction reviewFlags(q) {\n  const f = [];\n  if (q.vat_suggestion.needs_review) f.push('vat_needs_review');\n  if (q.open_lines.length) f.push('open_lines_present');\n  if (q.lines.some((l) => l.flags.length)) f.push('lines_need_review');\n  if (!q.lines.length) f.push('no_priced_lines');\n  return f;\n}\n\n// Line totals, VAT per rate and totals, all from qty × unit price. Changes q and returns it.\nfunction computeTotals(q) {\n  const v = q.vat_suggestion;\n  const rate = v.reverse_charge ? 0 : v.rate;\n  const base = new Map();\n  let subtotal = 0;\n  for (const l of q.lines) {\n    const total = Math.round(l.qty * cents(l.unit_price));\n    l.line_total = euros(total);\n    l.vat_rate = rate;\n    subtotal += total;\n    base.set(rate, (base.get(rate) || 0) + total);\n  }\n  let vat = 0;\n  const by_rate = [];\n  for (const [r, b] of base) {\n    const x = Math.round((b * r) / 100);\n    vat += x;\n    by_rate.push({ rate: r, base: euros(b), vat: euros(x) });\n  }\n  q.totals = { subtotal: euros(subtotal), vat: euros(vat), total: euros(subtotal + vat), by_rate, reverse_charge: Boolean(v.reverse_charge) };\n  q.review_flags = reviewFlags(q);\n  return q;\n}\n\n// Code node \"Apply action\": the quote state machine. Who may do what, and when, is decided here.\nconst a = $('Check action input').first().json;\nconst catalog = $('Dexxter: list sales items').first().json.result || [];\nconst byId = Object.fromEntries(catalog.map((i) => [i.id, i]));\nconst current = $('Dexxter: get quote').first().json.result || null;\nconst now = new Date().toISOString();\nconst fail = (error, extra = {}) => [{ json: { ok: false, error, quote: current, catalog, ...extra } }];\nconst ok = (operation, data) => [{ json: { ok: true, error: '', operation, data } }];\n\n// action -> the statuses it may start from\nconst ALLOWED_FROM = { update: ['draft'], approve_send: ['draft'], accept: ['sent'], decline: ['sent'], convert_to_invoice: ['accepted'] };\n\nif (a.action === 'reset') return ok('reset', {});\nif (!current) return fail('quote_not_found');\nif (a.action === 'get') return ok('getQuote', { quote_id: current.quote_id });\nif (!ALLOWED_FROM[a.action].includes(current.status)) return fail('not_allowed', { status: current.status });\nif (a.action === 'accept' || a.action === 'decline') {\n  return ok('updateQuoteStatus', { quote_id: current.quote_id, status: a.action === 'accept' ? 'accepted' : 'declined', by: 'customer' });\n}\nif (a.action === 'convert_to_invoice') return ok('convertToInvoice', { quote_id: current.quote_id });\n\nconst q = JSON.parse(JSON.stringify(current));\nconst lang = LANGS.includes(q.language) ? q.language : 'nl';\n\nif (a.action === 'update') {\n  const ops = Array.isArray(a.payload.ops) ? a.payload.ops.slice(0, 50) : [];\n  if (!ops.length) return fail('no_changes');\n  const nextLineId = () => q.lines.reduce((m, l) => Math.max(m, l.line_id), 0) + 1;\n  const lineOf = (id) => q.lines.find((l) => l.line_id === id);\n  const openOf = (id) => q.open_lines.find((o) => o.open_id === id);\n  const dropOpen = (o) => { q.open_lines = q.open_lines.filter((x) => x !== o); };\n  for (const op of ops) {\n    const qty = op && typeof op.qty === 'number' ? round2(op.qty) : Number.NaN;\n    const bad = () => fail('invalid_edit', { op });\n    switch (op && op.op) {\n      case 'set_qty': {\n        const l = lineOf(op.line_id);\n        if (!l || !validQty(qty)) return bad();\n        l.qty = qty; l.flags = [];\n        break;\n      }\n      case 'mark_checked': {\n        const l = lineOf(op.line_id);\n        if (!l) return bad();\n        l.flags = [];\n        break;\n      }\n      case 'remove_line': {\n        if (!lineOf(op.line_id)) return bad();\n        q.lines = q.lines.filter((l) => l.line_id !== op.line_id);\n        break;\n      }\n      case 'add_item': {\n        const item = byId[op.item_id];\n        if (!item || !validQty(qty)) return bad();\n        q.lines.push(catalogLine(nextLineId(), item, qty, lang, null));\n        break;\n      }\n      case 'resolve_open': {\n        const o = openOf(op.open_id);\n        const item = o && byId[o.item_id];\n        if (!item || !validQty(qty)) return bad();\n        q.lines.push(catalogLine(nextLineId(), item, qty, lang, o.customer_text));\n        dropOpen(o);\n        break;\n      }\n      case 'price_open': {\n        const o = openOf(op.open_id);\n        const price = typeof op.unit_price === 'number' ? round2(op.unit_price) : Number.NaN;\n        const description = clean(op.description, 200);\n        if (!o || !validQty(qty) || !(price > 0 && price <= MAX_UNIT_PRICE) || !description) return bad();\n        q.lines.push({ line_id: nextLineId(), item_id: null, description, qty, unit: clean(op.unit, 20) || 'stuk',\n          unit_price: price, vat_rate: null, line_total: 0, source: 'owner', customer_text: o.customer_text, confidence: null, flags: [] });\n        dropOpen(o);\n        break;\n      }\n      case 'remove_open': {\n        const o = openOf(op.open_id);\n        if (!o) return bad();\n        dropOpen(o);\n        break;\n      }\n      case 'set_vat': {\n        const reason = VAT_TEXT[lang].owner;\n        if (op.reverse_charge === true) q.vat_suggestion = { rate: 0, reverse_charge: true, reason, needs_review: false, decided_by: 'owner' };\n        else if (VAT_RATES.includes(op.rate)) q.vat_suggestion = { rate: op.rate, reverse_charge: false, reason, needs_review: false, decided_by: 'owner' };\n        else return bad();\n        break;\n      }\n      default:\n        return bad();\n    }\n  }\n  computeTotals(q);\n  q.updated_at = now;\n  return ok('updateQuote', { quote: q });\n}\n\n// approve_send: the review gate. Nothing reaches the customer without the owner.\ncomputeTotals(q);\nif (!q.lines.length) return fail('no_priced_lines');\nconst blocking = q.review_flags.filter((f) => f !== 'no_priced_lines');\nif (blocking.length && a.payload.checked !== true) return fail('review_required', { flags: blocking });\nq.not_included = q.open_lines.map((o) => o.customer_text);\nq.open_lines = [];\nq.checked_by_owner = blocking;\nq.status = 'sent';\nq.sent_at = now;\nq.history.push({ status: 'sent', at: now, by: 'owner' });\ncomputeTotals(q);\nreturn ok('updateQuote', { quote: q });"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000035",
+      "name": "Action allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "0d3c7a10-0000-4000-9000-000000000034",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000036",
+      "name": "Dexxter: save",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        -200
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "DEXXTER_ADAPTER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000037",
+      "name": "Action response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        -200
+      ],
+      "parameters": {
+        "jsCode": "// Code node \"Action response\"\nconst a = $('Apply action').first().json;\nconst r = $input.first().json;\nconst calls = ['Dexxter: list sales items', 'Dexxter: get quote'].map((n) => $(n).first().json.endpoint)\n  .concat(a.operation === 'getQuote' ? [] : [r.endpoint]).filter(Boolean);\nconst catalog = $('Dexxter: list sales items').first().json.result || [];\nif (!r.ok) return [{ json: { ok: false, error: r.error || 'save_failed', catalog, api_calls: calls } }];\nconst quote = a.operation === 'reset' ? null : a.operation === 'convertToInvoice' ? r.result.quote : r.result;\nreturn [{ json: { ok: true, error: '', quote, catalog, api_calls: calls } }];"
+      }
+    },
+    {
+      "id": "0d3c7a10-0000-4000-9000-000000000038",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Action request": {
+      "main": [
+        [
+          {
+            "node": "Check action input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check action input": {
+      "main": [
+        [
+          {
+            "node": "Input ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input ok?": {
+      "main": [
+        [
+          {
+            "node": "Ask for sales items",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for sales items": {
+      "main": [
+        [
+          {
+            "node": "Dexxter: list sales items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dexxter: list sales items": {
+      "main": [
+        [
+          {
+            "node": "Ask for quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for quote": {
+      "main": [
+        [
+          {
+            "node": "Dexxter: get quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dexxter: get quote": {
+      "main": [
+        [
+          {
+            "node": "Apply action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply action": {
+      "main": [
+        [
+          {
+            "node": "Action allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action allowed?": {
+      "main": [
+        [
+          {
+            "node": "Dexxter: save",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dexxter: save": {
+      "main": [
+        [
+          {
+            "node": "Action response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action response": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
