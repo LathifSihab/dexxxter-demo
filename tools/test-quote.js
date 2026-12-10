@@ -203,7 +203,7 @@ test('T1 draft: all lines from the catalog, 6% suggested and flagged', async () 
     [['SI-001', 40, 14, 560, 'catalog'], ['SI-002', 25, 16, 400, 'catalog']]);
   assert.equal(q.vat_suggestion.rate, 6);
   assert.equal(q.vat_suggestion.needs_review, true);
-  assert.deepEqual(q.totals, { subtotal: 960, vat: 57.6, total: 1017.6, by_rate: [{ rate: 6, base: 960, vat: 57.6 }], reverse_charge: false });
+  assert.deepEqual(q.totals, { subtotal: 960, vat: 57.6, total: 1017.6, by_rate: [{ rate: 6, base: 960, vat: 57.6 }], reverse_charge: false, legal_mention: null });
   assert.deepEqual(q.review_flags, ['vat_needs_review']);
   assert.equal(q.customer.contact_id, 'C-0001');
   assert.deepEqual(r.api_calls, ['GET /sales-items', 'POST /contacts', 'POST /quotes']);
@@ -226,8 +226,12 @@ test('draft: an invented item id or a price from Claude changes nothing', async 
   assert.equal(q.lines[0].line_total, 140);
   assert.equal(q.open_lines[0].reason, 'unknown_item');
 });
-test('T3 draft: business with a valid BE VAT number → reverse charge, flagged', async () => {
-  const c = { ...collectedT1, customer_type: 'business', is_dwelling: false, building_older_than_10y: true,
+const collectedT3 = { ...collectedT1, customer_type: 'business', is_dwelling: false, building_older_than_10y: true, files_vat_returns: true,
+  job_items: [{ text: 'kantoor muren 120 m²', qty: 120, unit: 'm²' }],
+  customer: { name: 'Pieter Peeters', email: 'pieter@example.com', phone: null, company: 'Demo Consult BV', vat_number: 'BE 0123.456.749', postcode: '9000' } };
+const matchT3 = { summary: 'Kantoor.', lines: [{ customer_text: 'kantoormuren 120 m²', item_id: 'SI-001', qty: 120, unit: 'm²', confidence: 0.9 }] };
+test('T3 draft: business with a valid BE VAT number that files periodic returns → reverse charge plus legal mention', async () => {
+  const c = { ...collectedT1, customer_type: 'business', is_dwelling: false, building_older_than_10y: true, files_vat_returns: true,
     job_items: [{ text: 'kantoor muren 120 m²', qty: 120, unit: 'm²' }],
     customer: { name: 'Pieter Peeters', email: 'pieter@example.com', phone: null, company: 'Demo Consult BV', vat_number: 'BE 0123.456.749', postcode: '9000' } };
   const q = (await makeDraft({ lang: 'nl', collected: c, transcript },
@@ -235,6 +239,41 @@ test('T3 draft: business with a valid BE VAT number → reverse charge, flagged'
   assert.equal(q.vat_suggestion.reverse_charge, true);
   assert.equal(q.vat_suggestion.needs_review, true);
   assert.deepEqual([q.totals.subtotal, q.totals.vat, q.totals.total], [1680, 0, 1680]);
+  assert.match(q.totals.legal_mention, /^Verlegging van heffing\. .*periodieke aangiften\./);
+});
+test('draft: legal mention follows the quote language (FR, EN)', async () => {
+  const fr = (await makeDraft({ lang: 'fr', collected: collectedT3, transcript }, matchT3)).draft_quote;
+  assert.match(fr.totals.legal_mention, /^Autoliquidation\. .*déclarations périodiques\./);
+  const en = (await makeDraft({ lang: 'en', collected: collectedT3, transcript }, matchT3)).draft_quote;
+  assert.match(en.totals.legal_mention, /^Reverse charge\. .*Unofficial translation/);
+});
+test('draft: business without periodic VAT returns (small-business exemption) → 21%, flagged, no mention', async () => {
+  const q = (await makeDraft({ lang: 'en', collected: { ...collectedT3, files_vat_returns: false }, transcript }, matchT3)).draft_quote;
+  assert.equal(q.vat_suggestion.rate, 21);
+  assert.equal(q.vat_suggestion.reverse_charge, false);
+  assert.equal(q.vat_suggestion.needs_review, true);
+  assert.match(q.vat_suggestion.reason, /no periodic VAT returns/);
+  assert.deepEqual([q.totals.subtotal, q.totals.vat, q.totals.total], [1680, 352.8, 2032.8]);
+  assert.equal(q.totals.legal_mention, null);
+});
+test('draft: business, periodic VAT returns unknown → 21%, flagged', async () => {
+  const q = (await makeDraft({ lang: 'nl', collected: { ...collectedT3, files_vat_returns: null }, transcript }, matchT3)).draft_quote;
+  assert.equal(q.vat_suggestion.rate, 21);
+  assert.equal(q.vat_suggestion.reverse_charge, false);
+  assert.match(q.vat_suggestion.reason, /Niet bekend of het bedrijf periodieke btw-aangiftes indient/);
+});
+test('chat: files_vat_returns is read nested or flat, and only as a boolean', async () => {
+  const body = { lang: 'nl', messages: [greeting, { role: 'user', content: 'We dienen maandelijks btw-aangiftes in.' }] };
+  const turn = async (collected) => (await chatTurn(body, { reply: 'Dank je.', ready: false, collected })).collected.files_vat_returns;
+  assert.equal(await turn({ customer_type: 'business', files_vat_returns: true }), true);
+  assert.equal(await turn({ customer: { periodic_vat_returns: false } }), false);
+  assert.equal(await turn({ files_vat_returns: 'yes' }), null);
+});
+test('chat: the prompt asks a business about periodic VAT returns', async () => {
+  const body = { lang: 'nl', messages: [greeting, { role: 'user', content: 'Kantoor schilderen.' }] };
+  const r = await chatTurn(body, { reply: 'Ok.', ready: false, collected: {} });
+  assert.match(r._request.system, /periodic VAT returns/);
+  assert.ok(r._request.output_config.format.schema.properties.collected.required.includes('files_vat_returns'));
 });
 test('draft: business with an invalid VAT number → 21%, flagged', async () => {
   const c = { ...collectedT1, customer_type: 'business', customer: { ...collectedT1.customer, vat_number: 'BE 0123.456.789' } };
@@ -357,6 +396,25 @@ test('T10 action: full path draft → sent → accepted → invoiced', async () 
   assert.deepEqual(inv.quote.history.map((h) => [h.status, h.by]), [['draft', 'ai'], ['sent', 'owner'], ['accepted', 'customer'], ['invoiced', 'owner']]);
   assert.equal((await act(q.quote_id, 'convert_to_invoice')).error, 'not_allowed');
   assert.equal(JSON.parse(storeFile).invoices[0].totals.total, 1161.6);
+});
+test('T3 action: the reverse-charge mention reaches the invoice (Peppol)', async () => {
+  storeFile = null;
+  const q = (await makeDraft({ lang: 'nl', collected: collectedT3, transcript }, matchT3)).draft_quote;
+  assert.equal((await act(q.quote_id, 'approve_send', { checked: true })).quote.status, 'sent');
+  await act(q.quote_id, 'accept');
+  const inv = await act(q.quote_id, 'convert_to_invoice');
+  assert.equal(inv.quote.invoice.delivery, 'peppol');
+  assert.match(inv.quote.invoice.legal_mention, /^Verlegging van heffing\./);
+  assert.match(JSON.parse(storeFile).invoices[0].totals.legal_mention, /^Verlegging van heffing\./);
+});
+test('action: the owner choosing reverse charge adds the mention; choosing 21% removes it', async () => {
+  storeFile = null;
+  const q = (await makeDraft({ lang: 'fr', collected: { ...collectedT3, files_vat_returns: null }, transcript }, matchT3)).draft_quote;
+  assert.equal(q.totals.legal_mention, null);
+  const rc = await act(q.quote_id, 'update', { ops: [{ op: 'set_vat', reverse_charge: true }] });
+  assert.match(rc.quote.totals.legal_mention, /^Autoliquidation\./);
+  const back = await act(q.quote_id, 'update', { ops: [{ op: 'set_vat', rate: 21 }] });
+  assert.equal(back.quote.totals.legal_mention, null);
 });
 test('action: the customer can decline a sent quote', async () => {
   storeFile = null;

@@ -36,6 +36,14 @@ Every request carries the header `X-Demo-Key` (from `dashboard/config.js`). It i
 | A person approves every quote | "Apply action": `approve_send` is refused while review flags remain, unless the owner ticks "I checked this" |
 | Statuses only move forward | "Apply action" (`ALLOWED_FROM`), and checked again in the adapter |
 
+### VAT rules (check with an accountant)
+
+`suggestVat` in the quote-lib block suggests, the owner decides:
+
+- Private customer, home older than 10 years: 6%, flagged. Home younger than 10 years: 21%. Age unknown or not a home: 21%, flagged.
+- Business customer: reverse charge (medecontractant, art. 20 KB nr. 1) only when the VAT number is a valid Belgian one, the job includes building work, **and the customer files periodic VAT returns** (`files_vat_returns: true`). A business under the small-business exemption (`false`) or one that has not said (`null`) gets 21%, flagged. The chat asks the question; nothing in code forces it, because 21% flagged is the safe default.
+- With reverse charge, `totals.legal_mention` holds the mention a Belgian invoice needs since 1 January 2023, in the quote's language. The page shows it under the totals on the owner's quote, the customer's quote and the mock invoice; the adapter copies it to the invoice. The Dutch text is the official wording. The French text is the official wording as we remember it and **has not been checked against the source**; the English text is an unofficial translation, labelled as such. Have the accountant confirm both before the demo.
+
 ### Claude calls
 
 Both Claude calls go through the HTTP Request node, the "Anthropic – DRP" credential and the `anthropicBaseUrl` from the "DRP settings" data table, like the tax workflows. Model `claude-sonnet-5-5`.
@@ -103,6 +111,8 @@ function normalizeCollected(c) {
     building_older_than_10y: b(c.building_older_than_10y),
     is_dwelling: b(c.is_dwelling),
     customer_type: ['private', 'business'].includes(c.customer_type) ? c.customer_type : null,
+    // Business only: does the company file periodic VAT returns? Reverse charge needs a yes.
+    files_vat_returns: b(c.files_vat_returns ?? c.periodic_vat_returns ?? nested.files_vat_returns ?? nested.periodic_vat_returns),
     customer: {
       name: s(cust.name, 100), email: s(cust.email, 150), phone: s(cust.phone, 40),
       company: s(cust.company, 150), vat_number: s(cust.vat_number, 30), postcode: s(cust.postcode, 10)
@@ -191,6 +201,8 @@ const VAT_TEXT = {
     vatMissing: 'Zakelijke klant zonder btw-nummer: 21%. Vraag het btw-nummer na.',
     vatInvalid: 'Het btw-nummer lijkt niet geldig: 21%. Controleer het nummer.',
     noConstruction: 'Zakelijke klant, maar geen werk aan een gebouw: 21%.',
+    exempt: 'Het bedrijf dient geen periodieke btw-aangiftes in (bv. vrijstellingsregeling kleine ondernemingen): geen verlegging, 21%.',
+    returnsUnknown: 'Niet bekend of het bedrijf periodieke btw-aangiftes indient: 21% tot dat bevestigd is.',
     owner: 'Gekozen door de zaakvoerder.'
   },
   fr: {
@@ -203,6 +215,8 @@ const VAT_TEXT = {
     vatMissing: 'Client professionnel sans numéro de TVA : 21 %. Demandez le numéro de TVA.',
     vatInvalid: 'Le numéro de TVA ne semble pas valide : 21 %. Vérifiez le numéro.',
     noConstruction: 'Client professionnel, mais pas de travaux immobiliers : 21 %.',
+    exempt: 'L’entreprise ne dépose pas de déclarations TVA périodiques (p. ex. franchise des petites entreprises) : pas d’autoliquidation, 21 %.',
+    returnsUnknown: 'On ne sait pas si l’entreprise dépose des déclarations TVA périodiques : 21 % jusqu’à confirmation.',
     owner: 'Choisi par le gérant.'
   },
   en: {
@@ -215,8 +229,19 @@ const VAT_TEXT = {
     vatMissing: 'Business customer without a VAT number: 21%. Ask for the VAT number.',
     vatInvalid: 'The VAT number does not look valid: 21%. Check the number.',
     noConstruction: 'Business customer, but no building work: 21%.',
+    exempt: 'The business files no periodic VAT returns (e.g. small-business exemption): no reverse charge, 21%.',
+    returnsUnknown: 'Not known whether the business files periodic VAT returns: 21% until confirmed.',
     owner: 'Chosen by the owner.'
   }
+};
+
+// The mention a Belgian invoice needs when the VAT is reverse charged on building work
+// (art. 20 KB nr. 1, since 1 January 2023). NL is the official wording; FR is the official
+// wording as we know it (have the accountant check it); EN is an unofficial translation.
+const REVERSE_CHARGE_MENTION = {
+  nl: 'Verlegging van heffing. Bij gebrek aan schriftelijke betwisting binnen een termijn van één maand na de ontvangst van de factuur, wordt de afnemer geacht te erkennen dat hij een belastingplichtige is gehouden tot de indiening van periodieke aangiften. Als die voorwaarde niet vervuld is, is de afnemer ten aanzien van die voorwaarde aansprakelijk voor de betaling van de verschuldigde belasting, interesten en geldboeten.',
+  fr: 'Autoliquidation. En l’absence de contestation par écrit, dans un délai d’un mois à compter de la réception de la facture, le client est présumé reconnaître qu’il est un assujetti tenu au dépôt de déclarations périodiques. Si cette condition n’est pas remplie, le client endossera, par rapport à cette condition, la responsabilité quant au paiement de la taxe, des intérêts et des amendes dus.',
+  en: 'Reverse charge. If the customer does not dispute this in writing within one month of receiving the invoice, the customer is deemed to acknowledge that it is a taxable person required to file periodic VAT returns. If that condition is not met, the customer is liable, with respect to that condition, for payment of the VAT, interest and fines due. (Unofficial translation of the Belgian legal mention.)'
 };
 
 // The VAT suggestion. Rules in code, never Claude; the owner decides.
@@ -229,6 +254,9 @@ function suggestVat(c, lines, byId, lang) {
     if (!vat) return s(21, false, t.vatMissing, true);
     if (!validBeVat(vat)) return s(21, false, t.vatInvalid, true);
     if (!lines.some((l) => byId[l.item_id] && byId[l.item_id].construction)) return s(21, false, t.noConstruction, true);
+    // Reverse charge only for a customer that files periodic VAT returns.
+    if (c.files_vat_returns === false) return s(21, false, t.exempt, true);
+    if (c.files_vat_returns !== true) return s(21, false, t.returnsUnknown, true);
     return s(0, true, t.reverse, true);
   }
   if (c.customer_type === 'private') {
@@ -269,7 +297,8 @@ function computeTotals(q) {
     vat += x;
     by_rate.push({ rate: r, base: euros(b), vat: euros(x) });
   }
-  q.totals = { subtotal: euros(subtotal), vat: euros(vat), total: euros(subtotal + vat), by_rate, reverse_charge: Boolean(v.reverse_charge) };
+  q.totals = { subtotal: euros(subtotal), vat: euros(vat), total: euros(subtotal + vat), by_rate, reverse_charge: Boolean(v.reverse_charge),
+    legal_mention: v.reverse_charge ? (REVERSE_CHARGE_MENTION[q.language] || REVERSE_CHARGE_MENTION.nl) : null };
   q.review_flags = reviewFlags(q);
   return q;
 }
@@ -310,7 +339,7 @@ Your only job is to collect what the owner needs to write a quote. The owner wri
 Collect, a little at a time:
 1. The job: which rooms or surfaces (walls, ceilings, doors, window frames, facade), inside or outside, the rough size in m² or the number of pieces, and whether holes or cracks need filling first.
 2. Whether the building is a home, and whether it is older or younger than 10 years.
-3. Private customer or business. For a business: the company name and its VAT number.
+3. Private customer or business. For a business: the company name, its VAT number, and whether it files periodic VAT returns (monthly or quarterly) or uses the small-business exemption.
 4. The customer's name, email address (or phone number) and postcode.
 5. Preferred timing (optional).
 
@@ -327,11 +356,12 @@ Output:
 - collected: everything known so far from the whole conversation; null for anything not known yet.
   job_items: one entry per thing to paint, in the customer's own words, with qty and unit only when the customer gave them (unit "m²" or "stuk").
   location_type: inside, outside or both. building_older_than_10y: true, false or null. is_dwelling: true when the building is a home.
-  customer_type: private or business. notes: anything else useful for the owner, without prices.
-- ready: true only when the job, the customer type, a name, and an email address or phone number are known, and you have asked about the age of the building. When ready is true, the reply thanks the customer, says the owner will send a quote soon, and asks no more questions.
+  customer_type: private or business. files_vat_returns: for a business, true when it files periodic VAT returns (monthly or quarterly), false when it does not (for example the small-business exemption), null when not known or for a private customer.
+  notes: anything else useful for the owner, without prices.
+- ready: true only when the job, the customer type, a name, and an email address or phone number are known, and you have asked about the age of the building (and, for a business, whether it files periodic VAT returns). When ready is true, the reply thanks the customer, says the owner will send a quote soon, and asks no more questions.
 
 Answer with only this JSON object, with exactly these field names, and nothing before or after it:
-{"reply": "...", "ready": false, "collected": {"job_items": [{"text": "...", "qty": null, "unit": null}], "location_type": null, "building_older_than_10y": null, "is_dwelling": null, "customer_type": null, "customer": {"name": null, "email": null, "phone": null, "company": null, "vat_number": null, "postcode": null}, "timing": null, "notes": ""}}
+{"reply": "...", "ready": false, "collected": {"job_items": [{"text": "...", "qty": null, "unit": null}], "location_type": null, "building_older_than_10y": null, "is_dwelling": null, "customer_type": null, "files_vat_returns": null, "customer": {"name": null, "email": null, "phone": null, "company": null, "vat_number": null, "postcode": null}, "timing": null, "notes": ""}}
 ```
 
 ```javascript
@@ -345,7 +375,7 @@ const schema = {
     ready: { type: 'boolean' },
     collected: {
       type: 'object', additionalProperties: false,
-      required: ['job_items', 'location_type', 'building_older_than_10y', 'is_dwelling', 'customer_type', 'customer', 'timing', 'notes'],
+      required: ['job_items', 'location_type', 'building_older_than_10y', 'is_dwelling', 'customer_type', 'files_vat_returns', 'customer', 'timing', 'notes'],
       properties: {
         job_items: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['text', 'qty', 'unit'],
           properties: { text: str, qty: nullable({ type: 'number' }), unit: nullable(str) } } },
@@ -353,6 +383,7 @@ const schema = {
         building_older_than_10y: nullable({ type: 'boolean' }),
         is_dwelling: nullable({ type: 'boolean' }),
         customer_type: nullable({ type: 'string', enum: ['private', 'business'] }),
+        files_vat_returns: nullable({ type: 'boolean' }),
         customer: { type: 'object', additionalProperties: false,
           required: ['name', 'email', 'phone', 'company', 'vat_number', 'postcode'],
           properties: { name: nullable(str), email: nullable(str), phone: nullable(str), company: nullable(str), vat_number: nullable(str), postcode: nullable(str) } },
@@ -504,7 +535,7 @@ const schema = {
 };
 const c = input.collected;
 const job = { job_items: c.job_items, location_type: c.location_type, building_older_than_10y: c.building_older_than_10y,
-  is_dwelling: c.is_dwelling, customer_type: c.customer_type, timing: c.timing, notes: c.notes };
+  is_dwelling: c.is_dwelling, customer_type: c.customer_type, files_vat_returns: c.files_vat_returns, timing: c.timing, notes: c.notes };
 const user = [
   'Quote language: ' + input.lang,
   '',
@@ -571,7 +602,8 @@ const draft = computeTotals({
   language: lang,
   customer,
   summary,
-  job: { location_type: c.location_type, building_older_than_10y: c.building_older_than_10y, is_dwelling: c.is_dwelling, timing: c.timing, notes: c.notes },
+  job: { location_type: c.location_type, building_older_than_10y: c.building_older_than_10y, is_dwelling: c.is_dwelling,
+    files_vat_returns: c.files_vat_returns, timing: c.timing, notes: c.notes },
   lines,
   open_lines,
   not_included: [],
@@ -884,7 +916,7 @@ switch (call.operation) {
     store.invoices.push(invoice);
     q.status = 'invoiced';
     q.invoiced_at = now;
-    q.invoice = { invoice_id: invoice.invoice_id, delivery, created_at: now };
+    q.invoice = { invoice_id: invoice.invoice_id, delivery, created_at: now, legal_mention: (q.totals && q.totals.legal_mention) || null };
     q.history.push({ status: 'invoiced', at: now, by: 'owner' });
     return done(`POST /quotes/${q.quote_id}/convert`, { quote: q, invoice });
   }

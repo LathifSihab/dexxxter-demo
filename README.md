@@ -164,7 +164,7 @@ quote.html (customer chat | owner view)
 
 Statuses: `draft` → `sent` → `accepted` or `declined` → `invoiced`. The page keeps the conversation and the quote id in `localStorage`, and reloads the quote from n8n after a refresh.
 
-Everything is fictional: the business "Verfwerk Demo", its prices and the example customers. Have an accountant check the VAT rules (6% renovation, reverse charge for building work) before showing them to Dexxter.
+Everything is fictional: the business "Verfwerk Demo", its prices and the example customers. Have an accountant check the VAT rules (6% renovation, reverse charge for building work only when the business files periodic VAT returns) and the reverse-charge invoice mention (the French wording in particular) before showing them to Dexxter.
 
 **Build, test, deploy**
 

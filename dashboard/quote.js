@@ -17,7 +17,7 @@ const PRESETS = [
     'Ik ben Sofie Janssens, sofie@example.com, postcode 2800. Liefst in maart.'] },
   { id: 'T3', lang: 'nl', label: 'T3 · NL · kantoor, bedrijf met btw-nummer', messages: [
     'Goedendag, wij willen de muren van onze kantoorruimte laten schilderen, ongeveer 120 m², binnen.',
-    'Het is voor ons bedrijf Demo Consult BV, btw-nummer BE 0123.456.749. Het kantoorgebouw is uit 2005.',
+    'Het is voor ons bedrijf Demo Consult BV, btw-nummer BE 0123.456.749. We dienen maandelijks btw-aangiftes in. Het kantoorgebouw is uit 2005.',
     'Contactpersoon: Pieter Peeters, pieter@example.com, postcode 9000. Graag in april.'] },
   { id: 'T4', lang: 'nl', label: 'T4 · NL · "een grote kamer", geen m²', messages: [
     'Ik wil een grote kamer laten schilderen, de muren.',
@@ -352,7 +352,7 @@ function renderOwner() {
       <tr><td>${esc(t('subtotal'))}</td><td class="num">${esc(money(tt.subtotal))}</td></tr>
       ${tt.by_rate.map((b) => `<tr><td>${esc(tt.reverse_charge ? t('vatLineReverse') : t('vatLine', { rate: pct(b.rate) }))}</td><td class="num">${esc(money(b.vat))}</td></tr>`).join('')}
       <tr class="total"><td>${esc(t('total'))}</td><td class="num">${esc(money(tt.total))}</td></tr>
-    </tbody></table>`;
+    </tbody></table>${legalMention(tt.legal_mention)}`;
 
   // review gate and buttons
   let actions = '';
@@ -383,9 +383,15 @@ function renderOwner() {
   }).join('')}</ol></div>`;
 
   const invoice = q.invoice ? `<div class="invoice"><h3>${esc(t('invoiceTitle', { id: q.invoice.invoice_id }))}</h3>
-      <p class="flush">${esc(t('invoiceNote.' + q.invoice.delivery))}</p></div>` : '';
+      <p class="flush">${esc(t('invoiceNote.' + q.invoice.delivery))}</p>${legalMention(q.invoice.legal_mention)}</div>` : '';
 
   box.innerHTML = `<div class="panel quote">${head}${lines}${open}${vat}${totals}${err}${actions}${invoice}${timeline}</div>`;
+}
+
+// The legal reverse-charge mention, as n8n wrote it (in the quote's language)
+function legalMention(text) {
+  if (!text) return '';
+  return `<div class="legal"><h4>${esc(t('legalMention'))}</h4><p class="flush">${esc(text)}</p></div>`;
 }
 
 // What the customer sees once the quote is sent
@@ -411,6 +417,7 @@ function renderCustomerQuote() {
         <tr class="total"><td>${esc(t('total'))}</td><td class="num">${esc(money(tt.total))}</td></tr>
       </tbody></table>
       ${tt.reverse_charge ? `<p class="notes">${esc(t('reverseNote'))}</p>` : ''}
+      ${legalMention(tt.legal_mention)}
       ${q.not_included && q.not_included.length ? `<p class="notes">${esc(t('notIncluded'))} ${q.not_included.map((x) => '“' + esc(x) + '”').join(', ')}</p>` : ''}
       ${footer}
     </div>`;
